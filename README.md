@@ -1,12 +1,20 @@
-# AI GENESIS v7.1 — v4.0 Civilization Rebuild
-v1〜v4の基礎を強化し、旧v5〜v7の簡易機能（迷宮・宇宙・発明）も残したブラウザシミュレーター。
-- 160×100タイル（従来64×40の6.25倍の面積）、シード付き地形、ズーム・ドラッグ・追跡
-- 変異・分岐・環境適応、微生物から人類。人類は最終段階の分岐でのみ誕生。
-- 住民の年齢・健康・飢え・職業・目的地・技能・出生と死亡、建物は資源消費と建設進捗が必要。
-- 国家・移住・外交、工業生産チェーン、電力、需要供給価格、企業・貿易・帳簿。
-- requestAnimationFrameで位置補間。高速モードは複数周期をまとめるため動きが飛ぶ場合あり。
-- 旧版セーブは localStorage の別キーに保存されたまま。新しい地図との互換性はない。
-- 外部生成AIは未接続。自律ルールAIのみ。Gemini APIの利用条件は https://ai.google.dev/gemini-api/terms を参照。
+# VERSION WAR — バージョン戦争
+
+WebGL 3D見下ろしアクション。8ファイター × 6バージョン、初回無料抽選、ゲーム内コイン、CPU対戦、2〜10人ルーム、5分KO戦、パッチノート。Three.jsによるオリジナル手続き型モデル・テクスチャ・材質・ライティング・影。外部画像・CDN不要。
+
 ## 起動
-Node.js 22以上、npm install、npm start。Render: Free / Node / main / npm install / npm start。/health で応答確認。
-セーブは端末ごと、ページを閉じると停止。画像や外部アセットなし。
+```sh
+npm install
+npm test
+npm start
+```
+http://localhost:3035
+
+## Render
+Node Web Service / Build: npm install / Start: npm start / Health: /health。PORTは自動。EnvironmentにSESSION_SECRET（長いランダムな秘密文字列）を設定すると再起動後も署名済みプロフィールを復元可能。ブラウザ保存トークンによる簡易プロフィールであり、本格アカウントDBではない。試合中の再接続・別端末同期は未対応。
+
+## 操作
+PC: WASD/矢印、マウス照準、クリックまたはSPACEで射撃、Eで必殺技。iPad/スマホ: 左右スティック、SUPER。
+
+## v1.0の範囲
+バージョン別HP/攻撃力/弾数/装填/貫通・特殊必殺技。通常6バージョン。隠しバージョン、チーム戦、トレード、商用水準のアート検証は今後の課題。旧文明シミュレーションは backup-civilization-before-version-war ブランチに保存。

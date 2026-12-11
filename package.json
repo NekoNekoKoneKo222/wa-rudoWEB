@@ -1,11 +1,16 @@
 {
-  "name": "ai-genesis",
-  "version": "7.1.0",
+  "name": "version-war",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node test.js"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "three": "0.160.1"
   }
 }
