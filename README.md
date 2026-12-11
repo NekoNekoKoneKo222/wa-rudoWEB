@@ -1,8 +1,12 @@
-# AI GENESIS v7.0 — Evolution Edition
-ブラウザ内の自律型文明シミュレーター。最初は微生物のみ。遺伝子の変異と分岐、環境条件を満たした段階進化から人類が生まれます。実際の進化の科学的モデルではありません。
+# AI GENESIS v7.1 — v4.0 Civilization Rebuild
+v1〜v4の基礎を強化し、旧v5〜v7の簡易機能（迷宮・宇宙・発明）も残したブラウザシミュレーター。
+- 160×100タイル（従来64×40の6.25倍の面積）、シード付き地形、ズーム・ドラッグ・追跡
+- 変異・分岐・環境適応、微生物から人類。人類は最終段階の分岐でのみ誕生。
+- 住民の年齢・健康・飢え・職業・目的地・技能・出生と死亡、建物は資源消費と建設進捗が必要。
+- 国家・移住・外交、工業生産チェーン、電力、需要供給価格、企業・貿易・帳簿。
+- requestAnimationFrameで位置補間。高速モードは複数周期をまとめるため動きが飛ぶ場合あり。
+- 旧版セーブは localStorage の別キーに保存されたまま。新しい地図との互換性はない。
+- 外部生成AIは未接続。自律ルールAIのみ。Gemini APIの利用条件は https://ai.google.dev/gemini-api/terms を参照。
 ## 起動
-Node.js 22以上で npm start。 http://localhost:3000
-Render Web Service: Node, Free, build: npm install, start: npm start, health: /health.
-## 機能
-進化・住民・国家・研究・工業・経済・迷宮とRPG戦闘・宇宙進出・新技術の組合せ発明。各機能の簡易版を統合。自律ルールAIを採用し、外部LLMやGemini APIは未接続です。
-保存はブラウザ localStorage、JSON入出力。端末間共有とオフライン進行なし。新世界は初期化の確認あり。
+Node.js 22以上、npm install、npm start。Render: Free / Node / main / npm install / npm start。/health で応答確認。
+セーブは端末ごと、ページを閉じると停止。画像や外部アセットなし。
