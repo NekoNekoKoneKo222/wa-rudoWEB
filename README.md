@@ -1,32 +1,69 @@
-# VERSION WAR — バージョン戦争
+# ASTEROID MAYHEM v1.0 — FIRST ORBIT
 
-WebGL 3D見下ろしアクション。8ファイター × 6バージョン、初回無料抽選、ゲーム内コイン、CPU対戦、2〜10人ルーム、5分KO戦、パッチノート。Three.jsによるオリジナル手続き型モデル・テクスチャ・材質・ライティング・影。外部画像・CDN不要。
+A 2D online space action battle game featuring **precision polygon gravity adhesion**, **zero-gravity weapon recoil propulsion**, **10-part Matter.js ragdoll physics**, **8 distinct weapons**, **3 polygonal maps**, **6 cosmic disasters**, **adaptive CPU AI**, and **real-time Socket.IO multiplayer**.
 
-## 起動
-```sh
+## Tech Stack
+
+- **Frontend**: TypeScript, React 19, Vite, Tailwind CSS v4, HTML5 Canvas 2D (decoupled 60FPS loop)
+- **Physics & Ragdolls**: Custom exact-edge polygon collision & adhesion simulator + Matter.js articulated 10-part ragdolls
+- **Backend / Multiplayer**: Node.js, Express, Socket.IO (authoritative server-side room & fixed-timestep 60Hz simulation)
+- **Audio**: Procedural Web Audio API synthesizer (distinct SFX per weapon + ambient cosmic BGM loop)
+
+## Quick Start
+
+```bash
 npm install
-npm test
+npm run dev
+```
+
+Open `http://localhost:3000`. The development server runs both the Vite client and the Socket.IO authoritative multiplayer server on port **3000**.
+
+## Build & Production Start
+
+```bash
+npm run build
 npm start
 ```
-http://localhost:3035
 
-## Render
-Node Web Service / Build: npm install / Start: npm start / Health: /health。PORTは自動。EnvironmentにSESSION_SECRET（長いランダムな秘密文字列）を設定すると再起動後も署名済みプロフィールを復元可能。ブラウザ保存トークンによる簡易プロフィールであり、本格アカウントDBではない。試合中の再接続・別端末同期は未対応。
+- `vite build` bundles the client into `dist/`.
+- `esbuild` bundles `server.ts` into `dist-server/server.js`.
+- `npm start` runs the production Express + Socket.IO server serving both static files and multiplayer rooms.
 
-## 操作
-PC: WASD/矢印、マウス照準、クリックまたはSPACEで射撃、Eで必殺技。iPad/スマホ: 左右スティック、SUPER。
+## Controls
 
-## v1.0の範囲
-バージョン別HP/攻撃力/弾数/装填/貫通・特殊必殺技。通常6バージョン。隠しバージョン、チーム戦、トレード、商用水準のアート検証は今後の課題。旧文明シミュレーションは backup-civilization-before-version-war ブランチに保存。
+### PC (Desktop)
+- **A / D**: Walk along current asteroid face tangent
+- **Space / W**: Jump off the surface along its exact outward normal
+- **Mouse**: Aim
+- **Left Click**: Primary attack (generates recoil)
+- **Right Click**: Weapon special skill
+- **Q**: Toggle precision gravity adhesion ON / OFF (no cooldown)
+- **E**: Evasive dash
+- **Tab**: Scoreboard
+- **Esc**: Pause / Menu
 
-## v1.1 — BEGINNER & NETCODE
-BLASTER初期解放、初回無料キャラガチャで未所持1体、以降100コインで重複なし。初心者向けCPU練習、最初のPvP5戦は自動マッチングを分離。ルーム対戦は任意の相手と遊べる。初期5戦は報酬+25。旧プロフィールはBLASTERと無料1回に移行。サーバー30Hz・入力30Hz・軽量配列スナップショット・クライアント移動予測・敵補間・PING・45秒以内の再接続（同一サーバー稼働中）。GLITCH v0.0.1の必殺技のみ意図的な0.18秒停止後の座標復帰。キャラごとのトロフィーとランク1〜50（25トロフィーごと）。ランクは性能に影響しない。初期100トロフィー未満と初心者ルームでは減少なし。実環境のラグゼロは保証しない。
+### iPad / Smartphone
+- **Left Stick**: Movement along face / zero-G thruster steering
+- **Right Stick**: Aim & fire
+- **Buttons**: `ATTACK`, `SKILL`, `GRAVITY`, `JUMP`, `DASH`
+- Double-tap zoom, pinch zoom, context menu, text selection, and accidental scroll are disabled inside the game viewport.
 
-## v1.2 — POWER LAB
-キャラごとにレベル1〜10（全所有バージョンで共有）。1レベルにつき基礎HPと基礎攻撃力+3%、ランクは戦績のみ。通貨残高は全バージョン共通、表示名のみ変更。初回移行時150通常通貨・60上位通貨を配布。試合報酬で両方獲得可能。Lv7: キャラ・バージョン別ガジェット（試合3回、CTあり、Q/画面ボタン）。Lv9: 自動パッシブ。Lv10: シールドまたはリロードギアを選択。サーバー側で所持キャラ、強化コスト、上限、ギア、ガジェット効果を検証。各バージョンの能力数値はロビーで確認。初心者CPUはLv1。実ブラウザおよび多端末テストは未実施。
+## Implemented Features (v1.0)
 
-## v1.3 — STAR POWER
-解放順変更：Lv5 ガジェット、Lv6 パッシブI、Lv7 スターパワー、Lv8 パッシブII、Lv10 ギア。Lv9は基礎強化。8キャラ×6バージョンの全能力を実装。スターパワーは必殺技発動に連動する自動効果、パッシブ2種は累積する常時効果。既存レベル・通貨・ギアの保存形式は変更なし。
-
-## v1.4 — AIM & ATTACK
-通常攻撃を8タイプに分化：BLASTER直線連射、PHANTOM扇形近接、TANK拡散ショット、SNIPER高速狙撃、MEDIC広幅弾、ENGINEER着弾指定の曲射爆弾、GLITCH敵貫通、VOLT命中からの連鎖電撃。攻撃計画と照準表示は同じ計算を使用。壁で停止・壁貫通・レベルによる射程変化・着弾半径を反映。PCはマウス照準、クリック射撃、E長押しで必殺技予測・離して発動。タッチは右スティックを動かして照準・離して通常攻撃、SUPERを押しながらドラッグ・離して必殺技。中心をタップすると近い敵へ自動照準。実機ブラウザは未検証。
+- **Precision Gravity Adhesion (Exact Mode Only)**:
+  - No normal averaging, no rotation interpolation.
+  - Instant orientation snap across polygon edges, walls, slopes, and ceilings.
+  - Short edge-lock timer prevents corner oscillation without smoothing normals.
+  - Full velocity inheritance from moving and rotating asteroids upon release.
+  - Complete zero-gravity inertial flight when adhesion is OFF.
+- **10-Part Matter.js Ragdolls**: Head, torso, upper arms, forearms, thighs, and shins joined by physical constraints. Server transmits only torso position, velocity, spin, timer, and severity to save bandwidth.
+- **8 Data-Driven Weapons**:
+  - `ROCKET` (0 KO), `CRESCENT` (5 KO), `SOLAR` (10 KO), `METEOR` (20 KO), `COMET` (30 KO), `SATELLITE` (50 KO), `BLACK HOLE` (75 KO), `WORMHOLE` (100 KO)
+  - All weapons are freely testable in **Training** mode regardless of unlock status.
+- **3 Maps**: `ORBITAL FIELD`, `ROTATING BELT`, `BROKEN PLANET` (with destructible asteroids splitting into smaller adhere-able polygon fragments, rotating rocks, moving shuttles, and ice surfaces).
+- **6 Cosmic Disasters**: `METEOR SHOWER`, `SOLAR STORM`, `BLACK HOLE`, `PLANET COLLISION`, `ZERO GRAVITY`, `NEW PLANET` (host toggleable, advance warnings, non-instant-kill capped damage).
+- **4 Game Modes**: `QUICK BATTLE` (5 min), `SURVIVAL` (3 lives), `FREE BATTLE`, `TRAINING` (weapon swap, no-cooldown toggle).
+- **Online Multiplayer**: Room creation, 4-character room codes, host controls, ready toggles, auto host-promotion on disconnect, session-token reconnection, authoritative cooldown/HP/KO verification, ping display.
+- **CPU AI**: 3 difficulty tiers (`EASY`, `NORMAL`, `HARD`) with staggered update ticks, corner wrapping, recoil-based out-of-bounds recovery, disaster avoidance, and predictive aiming.
+- **Quality Presets**: `POTATO`, `LOW`, `MEDIUM`, `HIGH`, `ULTRA` (visuals only; hitboxes and physics remain identical).
+- **Audio Controls**: Independent Master, SE, and BGM volume sliders.

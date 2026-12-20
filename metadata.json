@@ -1,0 +1,6 @@
+{
+  "name": "ASTEROID MAYHEM",
+  "description": "v1.0 FIRST ORBIT — 2D space action battle game with precision polygon gravity adhesion, ragdoll physics, 8 special weapons, CPU AI, and online multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
