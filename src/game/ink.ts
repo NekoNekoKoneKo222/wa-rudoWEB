@@ -69,6 +69,7 @@ interface ShockRing {
 export class InkSystem {
   private particles: InkParticle[] = [];
   private splats: InkSplat[] = [];
+  private splatsByPlatform = new Map<string, InkSplat[]>();
   private trails: SwingTrail[] = [];
   private pops: ComicPop[] = [];
   private rings: ShockRing[] = [];
@@ -128,6 +129,7 @@ export class InkSystem {
       life: 0,
       maxLife: 0.2,
     }));
+    this.splatsByPlatform.clear();
     this.pCursor = 0;
     this.sCursor = 0;
     this.tCursor = 0;
@@ -136,9 +138,10 @@ export class InkSystem {
   public clear(): void {
     for (const p of this.particles) p.active = false;
     for (const s of this.splats) s.active = false;
+    this.splatsByPlatform.clear();
     for (const t of this.trails) t.active = false;
-    this.pops = [];
-    this.rings = [];
+    this.pops.length = 0;
+    this.rings.length = 0;
     this.shake = 0;
   }
 
@@ -195,22 +198,42 @@ export class InkSystem {
     }
   }
 
+  private removeSplatFromBucket(s: InkSplat): void {
+    if (!s.platformId) return;
+    const bucket = this.splatsByPlatform.get(s.platformId);
+    if (!bucket) return;
+    const idx = bucket.indexOf(s);
+    if (idx !== -1) {
+      bucket[idx] = bucket[bucket.length - 1];
+      bucket.pop();
+      if (bucket.length === 0) this.splatsByPlatform.delete(s.platformId);
+    }
+  }
+
   public addSplat(platformId: string, lx: number, ly: number, r: number, color: string): void {
     if (this.splats.length === 0) return;
-    // Mix color if overlapping an existing splat on the same platform!
+    // Mix color only against splats on the same platform!
     let finalColor = color;
-    for (let i = 0; i < this.splats.length; i += 1) {
-      const existing = this.splats[i];
-      if (!existing.active || existing.platformId !== platformId) continue;
-      const d = Math.hypot(existing.lx - lx, existing.ly - ly);
-      if (d < existing.r + r * 0.65 && existing.color !== color) {
-        finalColor = mixInkHex(existing.color, color, 0.55);
-        existing.color = mixInkHex(existing.color, color, 0.35);
-        break;
+    const bucket = this.splatsByPlatform.get(platformId);
+    if (bucket) {
+      for (let i = 0; i < bucket.length; i += 1) {
+        const existing = bucket[i];
+        if (!existing.active) continue;
+        const dx = existing.lx - lx;
+        const dy = existing.ly - ly;
+        const threshold = existing.r + r * 0.65;
+        if (dx * dx + dy * dy < threshold * threshold && existing.color !== color) {
+          finalColor = mixInkHex(existing.color, color, 0.55);
+          existing.color = mixInkHex(existing.color, color, 0.35);
+          break;
+        }
       }
     }
     const s = this.splats[this.sCursor];
     this.sCursor = (this.sCursor + 1) % this.splats.length;
+    if (s.active) {
+      this.removeSplatFromBucket(s);
+    }
     s.active = true;
     s.platformId = platformId;
     s.lx = lx;
@@ -220,6 +243,12 @@ export class InkSystem {
     s.maxLife = this.preset.splatLife;
     s.life = s.maxLife;
     s.seed = Math.random() * 100;
+    let nextBucket = this.splatsByPlatform.get(platformId);
+    if (!nextBucket) {
+      nextBucket = [];
+      this.splatsByPlatform.set(platformId, nextBucket);
+    }
+    nextBucket.push(s);
   }
 
   public addTrail(x1: number, y1: number, x2: number, y2: number, width: number, color: string, fancy: boolean): void {
@@ -302,7 +331,10 @@ export class InkSystem {
       const s = this.splats[i];
       if (!s.active) continue;
       s.life -= dt;
-      if (s.life <= 0) s.active = false;
+      if (s.life <= 0) {
+        s.active = false;
+        this.removeSplatFromBucket(s);
+      }
     }
 
     for (let i = 0; i < this.trails.length; i += 1) {
@@ -312,24 +344,34 @@ export class InkSystem {
       if (t.life <= 0) t.active = false;
     }
 
-    this.pops = this.pops.filter((p) => {
+    for (let i = this.pops.length - 1; i >= 0; i -= 1) {
+      const p = this.pops[i];
       p.life -= dt;
-      return p.life > 0;
-    });
+      if (p.life <= 0) {
+        this.pops.splice(i, 1);
+      }
+    }
 
-    this.rings = this.rings.filter((r) => {
+    for (let i = this.rings.length - 1; i >= 0; i -= 1) {
+      const r = this.rings[i];
       r.life -= dt;
-      return r.life > 0;
-    });
+      if (r.life <= 0) {
+        this.rings.splice(i, 1);
+      }
+    }
   }
 
   public renderSplatsOnPlatform(ctx: CanvasRenderingContext2D, plat: PlatformSnapshot, inkMix: number): void {
-    for (let i = 0; i < this.splats.length; i += 1) {
-      const s = this.splats[i];
-      if (!s.active || s.platformId !== plat.id) continue;
+    const bucket = this.splatsByPlatform.get(plat.id);
+    if (!bucket || bucket.length === 0) return;
+    const isMono = inkMix <= 0.01;
+    const isFull = inkMix >= 0.99;
+    for (let i = 0; i < bucket.length; i += 1) {
+      const s = bucket[i];
+      if (!s.active) continue;
       const alpha = Math.min(0.88, (s.life / Math.min(3, s.maxLife)) * 0.88);
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = lerpHex('#141417', s.color, inkMix);
+      ctx.fillStyle = isMono ? '#141417' : isFull ? s.color : lerpHex('#141417', s.color, inkMix);
       ctx.beginPath();
       ctx.arc(s.lx, s.ly, s.r, 0, Math.PI * 2);
       ctx.arc(s.lx + Math.cos(s.seed) * s.r * 0.72, s.ly + Math.sin(s.seed) * s.r * 0.45, s.r * 0.48, 0, Math.PI * 2);
@@ -384,13 +426,23 @@ export class InkSystem {
     }
 
     // Particles (with viewport culling!)
+    const isMono = inkMix <= 0.01;
+    const isFull = inkMix >= 0.99;
     for (let i = 0; i < this.particles.length; i += 1) {
       const p = this.particles[i];
       if (!p.active) continue;
       if (p.x < viewMinX || p.x > viewMaxX || p.y < viewMinY || p.y > viewMaxY) continue;
       const k = p.life / p.maxLife;
       ctx.globalAlpha = Math.min(1, k * 1.4);
-      ctx.fillStyle = p.forceColor ? lerpHex('#1A1A1F', p.color, Math.max(0.75, inkMix)) : lerpHex('#141417', p.color, inkMix);
+      ctx.fillStyle = p.forceColor
+        ? isFull
+          ? p.color
+          : lerpHex('#1A1A1F', p.color, Math.max(0.75, inkMix))
+        : isMono
+          ? '#141417'
+          : isFull
+            ? p.color
+            : lerpHex('#141417', p.color, inkMix);
       if (p.shard) {
         ctx.save();
         ctx.translate(p.x, p.y);

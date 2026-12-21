@@ -9,6 +9,7 @@ import {
 import type {
   BonelessMode,
   FighterInput,
+  FighterSnapshot,
   GameEvent,
   GameMode,
   LobbyPlayer,
@@ -23,6 +24,7 @@ import type {
   SuctionTargetKind,
   WeaponId,
   WeaponSkin,
+  WeaponSnapshot,
   WeightMode,
   WorldSnapshot,
 } from '../shared/types.ts';
@@ -261,10 +263,12 @@ export class GameController {
   private lastHudAt = 0;
   private lastReplayAt = 0;
   private lastInputSendAt = 0;
+  private lastSentInput: FighterInput | null = null;
   private inputSeq = 0;
   private lastRoundSeen = 0;
   private resultsEmitted = false;
   private paused = false;
+  private attractActive = true;
 
   // Attract / local engine
   private attractEngine: GameEngine;
@@ -281,6 +285,36 @@ export class GameController {
   private reconnectInfo: { code: string; playerId: string; token: string } | null = null;
   private snapBuffer: BufferedSnapshot[] = [];
   private cachedPlatforms: PlatformSnapshot[] = [];
+  private cachedFighterMeta = new Map<
+    string,
+    {
+      name: string;
+      isCpu: boolean;
+      team: FighterSnapshot['team'];
+      slot: number;
+      color: string;
+      maxHp: number;
+      polarityMaxCd: number;
+      chosenWeapon: WeaponId;
+      weaponSkin: FighterSnapshot['weaponSkin'];
+      masteryLevel: number;
+      title: string;
+      abilityMaxCd: number;
+      partDims: Array<{ w: number; h: number; r?: number }>;
+    }
+  >();
+  private cachedWeaponMeta = new Map<
+    string,
+    {
+      type: WeaponId;
+      w: number;
+      h: number;
+      ownerId: string;
+      skin: FighterSnapshot['weaponSkin'];
+      maxDurability: number;
+      color: string;
+    }
+  >();
   private lastRenderedSnap: WorldSnapshot | null = null;
 
   // Replay ring buffer
@@ -421,7 +455,12 @@ export class GameController {
   }
 
   public setAttractMode(active: boolean): void {
+    this.attractActive = active;
     this.renderer.attractOffset = active;
+    if (active) {
+      this.accumulator = 0;
+      this.lastFrameAt = performance.now();
+    }
   }
 
   public setPaused(paused: boolean): void {
@@ -969,8 +1008,7 @@ export class GameController {
           this.resultsEmitted = false;
         }
         if (room.phase === 'LOBBY') {
-          this.snapBuffer = [];
-          this.cachedPlatforms = [];
+          this.resetOnlineCaches();
           this.resultsEmitted = false;
           this.stopReplay();
           this.callbacks.onHudChange(null);
@@ -978,18 +1016,107 @@ export class GameController {
         this.callbacks.onRoomChange(room, this.localPlayerId);
       });
 
-      socket.on('game:snapshot', (raw: WorldSnapshot & { platforms?: PlatformSnapshot[] }) => {
+      socket.on('game:snapshot', (raw: WorldSnapshot & { platforms?: PlatformSnapshot[]; compact?: boolean }) => {
         this.ingestRemoteSnapshot(raw);
       });
     });
   }
 
-  private ingestRemoteSnapshot(raw: WorldSnapshot & { platforms?: PlatformSnapshot[] }): void {
+  private resetOnlineCaches(): void {
+    this.snapBuffer = [];
+    this.cachedPlatforms = [];
+    this.cachedFighterMeta.clear();
+    this.cachedWeaponMeta.clear();
+    this.lastSentInput = null;
+  }
+
+  private ingestRemoteSnapshot(raw: WorldSnapshot & { platforms?: PlatformSnapshot[]; compact?: boolean }): void {
     if (raw.platforms) {
       this.cachedPlatforms = raw.platforms;
     }
+
+    const hydratedFighters: FighterSnapshot[] = raw.fighters.map((rf) => {
+      const f = rf as Partial<FighterSnapshot> & { id: string; parts: FighterSnapshot['parts'] };
+      const cached = this.cachedFighterMeta.get(f.id);
+      if (!raw.compact && f.name !== undefined && f.maxHp !== undefined) {
+        this.cachedFighterMeta.set(f.id, {
+          name: f.name,
+          isCpu: Boolean(f.isCpu),
+          team: f.team ?? 'A',
+          slot: f.slot ?? 0,
+          color: f.color ?? '#141417',
+          maxHp: f.maxHp,
+          polarityMaxCd: f.polarityMaxCd ?? 5,
+          chosenWeapon: (f.chosenWeapon ?? 'EMPTY_HAND') as WeaponId,
+          weaponSkin: f.weaponSkin ?? 'DEFAULT',
+          masteryLevel: f.masteryLevel ?? 0,
+          title: f.title ?? '',
+          abilityMaxCd: f.abilityMaxCd ?? 0,
+          partDims: f.parts.map((pt) => ({ w: pt.w, h: pt.h, ...(pt.r ? { r: pt.r } : {}) })),
+        });
+        return rf;
+      }
+      const dims = cached?.partDims;
+      return {
+        ...f,
+        name: f.name ?? cached?.name ?? 'PLAYER',
+        isCpu: f.isCpu ?? cached?.isCpu ?? false,
+        team: f.team ?? cached?.team ?? 'A',
+        slot: f.slot ?? cached?.slot ?? 0,
+        color: f.color ?? cached?.color ?? '#141417',
+        maxHp: f.maxHp ?? cached?.maxHp ?? 100,
+        polarityMaxCd: f.polarityMaxCd ?? cached?.polarityMaxCd ?? 5,
+        chosenWeapon: f.chosenWeapon ?? cached?.chosenWeapon ?? 'EMPTY_HAND',
+        weaponSkin: f.weaponSkin ?? cached?.weaponSkin ?? 'DEFAULT',
+        masteryLevel: f.masteryLevel ?? cached?.masteryLevel ?? 0,
+        title: f.title ?? cached?.title ?? '',
+        abilityMaxCd: f.abilityMaxCd ?? cached?.abilityMaxCd ?? 0,
+        suctionNormalX: f.suctionNormalX ?? 0,
+        suctionNormalY: f.suctionNormalY ?? -1,
+        suctionGravX: f.suctionGravX ?? 0,
+        suctionGravY: f.suctionGravY ?? 1,
+        parts: dims
+          ? f.parts.map((pt, idx) => {
+              const d = dims[idx];
+              if (!d || (pt.w !== undefined && pt.h !== undefined)) return pt;
+              return { x: pt.x, y: pt.y, a: pt.a, w: d.w, h: d.h, ...(d.r ? { r: d.r } : {}) };
+            })
+          : f.parts,
+      } as FighterSnapshot;
+    });
+
+    const hydratedWeapons: WeaponSnapshot[] = raw.weapons.map((rw) => {
+      const w = rw as Partial<WeaponSnapshot> & { id: string };
+      const cached = this.cachedWeaponMeta.get(w.id);
+      if (!raw.compact && w.type !== undefined && w.w !== undefined && w.h !== undefined) {
+        this.cachedWeaponMeta.set(w.id, {
+          type: w.type,
+          w: w.w,
+          h: w.h,
+          ownerId: w.ownerId ?? '',
+          skin: w.skin ?? 'DEFAULT',
+          maxDurability: w.maxDurability ?? 100,
+          color: w.color ?? '#141417',
+        });
+        return rw;
+      }
+      if (!cached) return rw;
+      return {
+        ...rw,
+        type: w.type ?? cached.type,
+        w: w.w ?? cached.w,
+        h: w.h ?? cached.h,
+        ownerId: w.ownerId ?? cached.ownerId,
+        skin: w.skin ?? cached.skin,
+        maxDurability: w.maxDurability ?? cached.maxDurability,
+        color: w.color ?? cached.color,
+      } as WeaponSnapshot;
+    });
+
     const snap: WorldSnapshot = {
       ...raw,
+      fighters: hydratedFighters,
+      weapons: hydratedWeapons,
       platforms: raw.platforms ?? this.cachedPlatforms,
     };
 
@@ -1029,8 +1156,7 @@ export class GameController {
               this.localPlayerId = res.playerId;
               this.onlineRoom = res.room;
               this.reconnectInfo = { code: res.room.code, playerId: res.playerId, token: res.reconnectToken };
-              this.snapBuffer = [];
-              this.cachedPlatforms = [];
+              this.resetOnlineCaches();
               this.callbacks.onRoomChange(res.room, res.playerId);
               resolve({ ok: true });
             } else {
@@ -1062,8 +1188,7 @@ export class GameController {
               this.localPlayerId = res.playerId;
               this.onlineRoom = res.room;
               this.reconnectInfo = { code: res.room.code, playerId: res.playerId, token: res.reconnectToken };
-              this.snapBuffer = [];
-              this.cachedPlatforms = [];
+              this.resetOnlineCaches();
               this.callbacks.onRoomChange(res.room, res.playerId);
               if (res.snapshot) this.ingestRemoteSnapshot(res.snapshot);
               resolve({ ok: true });
@@ -1082,8 +1207,7 @@ export class GameController {
     this.isOnline = false;
     this.onlineRoom = null;
     this.reconnectInfo = null;
-    this.snapBuffer = [];
-    this.cachedPlatforms = [];
+    this.resetOnlineCaches();
     if (this.socket) {
       this.socket.emit('room:leave');
       this.socket.removeAllListeners();
@@ -1322,10 +1446,31 @@ export class GameController {
     });
   }
 
+  private shouldSendOnlineInput(inp: FighterInput, elapsedMs: number): boolean {
+    const prev = this.lastSentInput;
+    if (!prev) return true;
+    const hasDraw = Boolean(inp.drawPoints && inp.drawPoints.length > 0);
+    const discreteChanged =
+      hasDraw ||
+      inp.jump !== prev.jump ||
+      inp.leftAction !== prev.leftAction ||
+      inp.rightAction !== prev.rightAction ||
+      inp.ability !== prev.ability ||
+      inp.modeSwitch !== prev.modeSwitch ||
+      inp.polarityFlip !== prev.polarityFlip ||
+      inp.limp !== prev.limp ||
+      inp.interact !== prev.interact ||
+      Math.abs(inp.moveX - prev.moveX) > 0.04;
+    if (discreteChanged) return elapsedMs >= 16;
+    const aimDelta = Math.abs(Math.atan2(Math.sin(inp.aimAngle - prev.aimAngle), Math.cos(inp.aimAngle - prev.aimAngle)));
+    if (aimDelta >= 0.03) return elapsedMs >= 45;
+    return elapsedMs >= 180;
+  }
+
   // ---- Main RAF Loop (Zero React Re-Renders) ----
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
-    const rawDt = Math.min(50, Math.max(0, now - this.lastFrameAt));
+    const rawDt = Math.min(34, Math.max(0, now - this.lastFrameAt));
     this.lastFrameAt = now;
     const dtSec = rawDt / 1000;
 
@@ -1368,11 +1513,15 @@ export class GameController {
       (this.localRoom.phase === 'PLAYING' || this.localRoom.phase === 'ROUND_END');
 
     if (inOnlineMatch) {
-      // Send throttled input (~30Hz)
-      if (this.socket && this.socket.connected && now - this.lastInputSendAt >= 32) {
-        this.lastInputSendAt = now;
+      // Smart-dedup online input: immediate on button/move changes, throttled on steady aim
+      const elapsed = now - this.lastInputSendAt;
+      if (this.socket && this.socket.connected && elapsed >= 16) {
         const inp = this.sampleInput(this.lastRenderedSnap);
-        this.socket.emit('game:input', inp);
+        if (this.shouldSendOnlineInput(inp, elapsed)) {
+          this.lastInputSendAt = now;
+          this.lastSentInput = inp;
+          this.socket.emit('game:input', inp);
+        }
       }
 
       // Interpolate remote snapshots at renderTime = now - 65ms
@@ -1399,9 +1548,9 @@ export class GameController {
         if (this.localPlayerId) {
           this.localEngine.setInput(this.localPlayerId, this.sampleInput(this.lastRenderedSnap));
         }
-        this.accumulator += rawDt;
+        this.accumulator = Math.min(FIXED_DT * 2.5, this.accumulator + rawDt);
         let steps = 0;
-        while (this.accumulator >= FIXED_DT && steps < 4) {
+        while (this.accumulator >= FIXED_DT && steps < 2) {
           this.localEngine.step();
           this.accumulator -= FIXED_DT;
           steps += 1;
@@ -1426,8 +1575,12 @@ export class GameController {
         this.callbacks.onMatchFinished(snap, this.localPlayerId, this.savedHighlight.length >= 4);
       }
     } else {
-      // Background attract-mode ragdoll showcase
-      this.accumulator += rawDt;
+      // Skip background physics/rendering when menus, lobby, weapon select, or results cover the screen
+      if (!this.attractActive) {
+        return;
+      }
+      // Background attract-mode ragdoll showcase (title screen only)
+      this.accumulator = Math.min(FIXED_DT * 2.5, this.accumulator + rawDt);
       let steps = 0;
       while (this.accumulator >= FIXED_DT && steps < 2) {
         this.attractEngine.step();

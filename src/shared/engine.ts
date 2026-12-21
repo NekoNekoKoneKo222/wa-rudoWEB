@@ -3071,7 +3071,7 @@ export class GameEngine {
     }
 
     // Keep clone delayed mimic queue updated
-    if (this.clones.some((c) => c.ownerId === f.id && c.delayedMimic)) {
+    if (this.clones.length > 0 && this.clones.some((c) => c.ownerId === f.id && c.delayedMimic)) {
       f.mimicQueue.push({ moveX: inp.moveX, jump: inp.jump, aimAngle: inp.aimAngle, facing: f.facing });
       if (f.mimicQueue.length > 36) f.mimicQueue.shift();
     } else if (f.mimicQueue.length > 0) {

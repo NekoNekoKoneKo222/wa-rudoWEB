@@ -87,7 +87,9 @@ interface ServerRoom {
   lastSnapshotAt: number;
   snapshotSeq: number;
   bufferedEvents: GameEvent[];
-  lastPlatformHash: string;
+  lastPlatformHash: number;
+  lastFighterSig: string;
+  lastWeaponSig: string;
   lastRound: number;
   createdAt: number;
   lastActivityAt: number;
@@ -185,10 +187,127 @@ function serializeRoom(room: ServerRoom): RoomState {
   };
 }
 
-function hashPlatforms(plats: PlatformSnapshot[]): string {
-  return plats
-    .map((p) => `${p.id}:${p.kind}:${p.x},${p.y},${p.a}:${p.hp ?? ''}:${p.crumbling ?? ''}:${p.telegraph ?? ''}`)
-    .join('|');
+function hashPlatforms(plats: PlatformSnapshot[]): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < plats.length; i += 1) {
+    const p = plats[i];
+    for (let j = 0; j < p.id.length; j += 1) {
+      h ^= p.id.charCodeAt(j);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    h ^= Math.round(p.x * 10);
+    h = Math.imul(h, 16777619) >>> 0;
+    h ^= Math.round(p.y * 10);
+    h = Math.imul(h, 16777619) >>> 0;
+    h ^= Math.round(p.a * 100);
+    h = Math.imul(h, 16777619) >>> 0;
+    h ^= p.hp ?? -1;
+    h = Math.imul(h, 16777619) >>> 0;
+    h ^= p.crumbling ? Math.round(p.crumbling * 100) : 0;
+    h = Math.imul(h, 16777619) >>> 0;
+    h ^= p.telegraph ? Math.round(p.telegraph * 100) : 0;
+    h = Math.imul(h, 16777619) >>> 0;
+    h ^= p.zipped ? 1 : p.iced ? 2 : p.superBounce ? 4 : 0;
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function idsSig(items: Array<{ id: string }>): string {
+  let s = '';
+  for (let i = 0; i < items.length; i += 1) {
+    if (i > 0) s += '|';
+    s += items[i].id;
+  }
+  return s;
+}
+
+function toCompactSnapshot(raw: WorldSnapshot): Record<string, unknown> {
+  const fighters = raw.fighters.map((f) => {
+    const compact: Record<string, unknown> = {
+      id: f.id,
+      hp: f.hp,
+      impact: f.impact,
+      alive: f.alive,
+      score: f.score,
+      polarity: f.polarity,
+      polarityCd: f.polarityCd,
+      airJumpsLeft: f.airJumpsLeft,
+      stunTimer: f.stunTimer,
+      limp: f.limp,
+      sitting: f.sitting,
+      squash: f.squash,
+      facing: f.facing,
+      aimAngle: f.aimAngle,
+      heldWeaponId: f.heldWeaponId,
+      heldWeaponType: f.heldWeaponType,
+      abilityCd: f.abilityCd,
+      abilityActive: f.abilityActive,
+      grabbingL: f.grabbingL,
+      grabbingR: f.grabbingR,
+      invuln: f.invuln,
+      shielding: f.shielding,
+      mirroring: f.mirroring,
+      fallingFast: f.fallingFast,
+      celebrating: f.celebrating,
+      suctionOn: f.suctionOn,
+      suctionMode: f.suctionMode,
+      suctionActive: f.suctionActive,
+      suctionTargetKind: f.suctionTargetKind,
+      suctionCd: f.suctionCd,
+      parts: f.parts.map((pt) => ({ x: pt.x, y: pt.y, a: pt.a })),
+    };
+    if (f.suctionOn || f.suctionActive) {
+      compact.suctionNormalX = f.suctionNormalX;
+      compact.suctionNormalY = f.suctionNormalY;
+      compact.suctionGravX = f.suctionGravX;
+      compact.suctionGravY = f.suctionGravY;
+    }
+    if (f.magnetMode) compact.magnetMode = f.magnetMode;
+    if (f.stoneHeavy) compact.stoneHeavy = true;
+    if (f.gravActive) compact.gravActive = true;
+    if (f.weightMode && f.weightMode !== 'NORMAL') compact.weightMode = f.weightMode;
+    if (f.massScale !== undefined && f.massScale !== 1) compact.massScale = f.massScale;
+    if (f.rubberOn) compact.rubberOn = true;
+    if (f.wheelOn) compact.wheelOn = true;
+    if (f.bonelessMode && f.bonelessMode !== 'HARD') compact.bonelessMode = f.bonelessMode;
+    if (f.statueActive) compact.statueActive = true;
+    if (f.propellerActive) compact.propellerActive = true;
+    if (f.stretchActive) {
+      compact.stretchActive = true;
+      compact.stretchAngle = f.stretchAngle;
+      compact.stretchDist = f.stretchDist;
+    }
+    if (f.remoteInverted) compact.remoteInverted = true;
+    if (f.remoteJumpInverted) compact.remoteJumpInverted = true;
+    if (f.frozen) compact.frozen = true;
+    if (f.paintInk) compact.paintInk = f.paintInk;
+    if (f.hasErasedPlat) compact.hasErasedPlat = true;
+    if (f.puppetActive) compact.puppetActive = true;
+    if (f.iceSlideMode) compact.iceSlideMode = true;
+    if (f.glued) compact.glued = true;
+    return compact;
+  });
+
+  const weapons = raw.weapons.map((w) => ({
+    id: w.id,
+    x: w.x,
+    y: w.y,
+    a: w.a,
+    holderId: w.holderId,
+    durability: w.durability,
+    heavy: w.heavy,
+    open: w.open,
+    active: w.active,
+  }));
+
+  return {
+    ...raw,
+    compact: true,
+    platforms: undefined,
+    fighters,
+    weapons,
+  };
 }
 
 function ensureHost(room: ServerRoom): void {
@@ -267,6 +386,7 @@ async function main(): Promise<void> {
     pingInterval: 10000,
     pingTimeout: 10000,
     maxHttpBufferSize: 16 * 1024,
+    perMessageDeflate: false,
   });
 
   function broadcastRoom(room: ServerRoom): void {
@@ -319,7 +439,9 @@ async function main(): Promise<void> {
     room.lastSnapshotAt = 0;
     room.snapshotSeq = 0;
     room.bufferedEvents = [];
-    room.lastPlatformHash = '';
+    room.lastPlatformHash = 0;
+    room.lastFighterSig = '';
+    room.lastWeaponSig = '';
     room.lastRound = 0;
 
     broadcastRoom(room);
@@ -327,6 +449,8 @@ async function main(): Promise<void> {
     // Send immediate initial full snapshot
     const initialSnap = room.engine.getSnapshot(true);
     room.lastPlatformHash = hashPlatforms(initialSnap.platforms);
+    room.lastFighterSig = idsSig(initialSnap.fighters);
+    room.lastWeaponSig = idsSig(initialSnap.weapons);
     room.lastRound = initialSnap.round;
     io.to(room.code).emit('game:snapshot', initialSnap);
 
@@ -335,12 +459,12 @@ async function main(): Promise<void> {
       const engine = room.engine;
       if (!engine) return;
       const now = Date.now();
-      const dt = Math.min(60, now - room.lastStepAt);
+      const dt = Math.min(40, now - room.lastStepAt);
       room.lastStepAt = now;
-      room.accumulator += dt;
+      room.accumulator = Math.min(FIXED_DT * 2.5, room.accumulator + dt);
 
       let steps = 0;
-      while (room.accumulator >= FIXED_DT && steps < 4) {
+      while (room.accumulator >= FIXED_DT && steps < 2) {
         engine.step();
         const evs = engine.drainEvents();
         if (evs.length > 0 && room.bufferedEvents.length < 220) {
@@ -359,26 +483,35 @@ async function main(): Promise<void> {
         room.lastSnapshotAt = now;
         room.snapshotSeq += 1;
         const rawSnap = engine.getSnapshot(false);
-        const snap: Omit<WorldSnapshot, 'platforms'> & { platforms?: PlatformSnapshot[] } = rawSnap;
-        snap.events = room.bufferedEvents;
+        const evs = room.bufferedEvents;
+        rawSnap.events = evs;
         room.bufferedEvents = [];
 
         const pHash = hashPlatforms(rawSnap.platforms);
+        const fSig = idsSig(rawSnap.fighters);
+        const wSig = idsSig(rawSnap.weapons);
         const isKeyframe =
           room.snapshotSeq % 20 === 1 ||
-          snap.round !== room.lastRound ||
+          rawSnap.round !== room.lastRound ||
           phaseChanged ||
-          pHash !== room.lastPlatformHash;
+          pHash !== room.lastPlatformHash ||
+          fSig !== room.lastFighterSig ||
+          wSig !== room.lastWeaponSig;
 
         if (isKeyframe) {
           room.lastPlatformHash = pHash;
-          room.lastRound = snap.round;
+          room.lastFighterSig = fSig;
+          room.lastWeaponSig = wSig;
+          room.lastRound = rawSnap.round;
+          io.to(room.code).emit('game:snapshot', rawSnap);
         } else {
-          // Delta omission of unchanged platforms
-          snap.platforms = undefined;
+          const compactSnap = toCompactSnapshot(rawSnap);
+          if (evs.length > 0) {
+            io.to(room.code).emit('game:snapshot', compactSnap);
+          } else {
+            io.to(room.code).volatile.emit('game:snapshot', compactSnap);
+          }
         }
-
-        io.to(room.code).emit('game:snapshot', snap);
 
         if (phaseChanged) {
           broadcastRoom(room);
@@ -586,7 +719,9 @@ async function main(): Promise<void> {
         lastSnapshotAt: 0,
         snapshotSeq: 0,
         bufferedEvents: [],
-        lastPlatformHash: '',
+        lastPlatformHash: 0,
+        lastFighterSig: '',
+        lastWeaponSig: '',
         lastRound: 0,
         createdAt: Date.now(),
         lastActivityAt: Date.now(),
