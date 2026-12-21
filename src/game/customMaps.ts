@@ -1,4 +1,15 @@
-import { AsteroidMaterial, CustomMapAsteroid, CustomMapData, DisasterKind, Vec2 } from './types';
+import {
+  AsteroidMaterial,
+  CustomMapAsteroid,
+  CustomMapData,
+  CustomMapDevice,
+  DeviceGravityMode,
+  DeviceGyroMode,
+  DeviceType,
+  DisasterKind,
+  Vec2,
+} from './types';
+import { DEVICE_LIMITS, DEVICES_BY_TYPE } from './devices';
 import { MATERIALS } from './materials';
 
 const CUSTOM_MAPS_KEY = 'asteroid_mayhem_custom_maps_v1';
@@ -20,6 +31,7 @@ export const CUSTOM_MAP_LIMITS = {
   maxStars: 4,
   maxBlackHoles: 3,
   maxSpawns: 16,
+  maxDevices: DEVICE_LIMITS.maxTotalDevices,
 } as const;
 
 const VALID_MATERIALS = new Set<string>(Object.keys(MATERIALS));
@@ -199,6 +211,40 @@ export function validateCustomMap(raw: unknown): { ok: true; map: CustomMapData 
     ? (obj.enabledDisasters.filter((d) => typeof d === 'string' && VALID_DISASTERS.has(d)) as DisasterKind[])
     : [];
 
+  const asteroidIds = new Set(asteroids.map((a) => a.id));
+  const devices: CustomMapDevice[] = [];
+  if (Array.isArray(obj.devices)) {
+    for (let i = 0; i < Math.min(CUSTOM_MAP_LIMITS.maxDevices, obj.devices.length); i++) {
+      const d = obj.devices[i] as Record<string, unknown>;
+      if (!d || typeof d !== 'object') continue;
+      if (typeof d.type !== 'string' || !(d.type in DEVICES_BY_TYPE)) continue;
+      if (typeof d.asteroidId !== 'string' || !asteroidIds.has(d.asteroidId)) continue;
+      const localX = isFiniteNum(d.localX) ? Math.max(-520, Math.min(520, d.localX)) : 0;
+      const localY = isFiniteNum(d.localY) ? Math.max(-520, Math.min(520, d.localY)) : 0;
+      const localAngle = isFiniteNum(d.localAngle) ? d.localAngle : 0;
+      const gravityMode: DeviceGravityMode | undefined =
+        d.gravityMode === 'attract' || d.gravityMode === 'repel' || d.gravityMode === 'off'
+          ? d.gravityMode
+          : undefined;
+      const gyroMode: DeviceGyroMode | undefined =
+        d.gyroMode === 'stabilize' || d.gyroMode === 'cw' || d.gyroMode === 'ccw' || d.gyroMode === 'stop'
+          ? d.gyroMode
+          : undefined;
+      devices.push({
+        id: typeof d.id === 'string' && d.id.trim() ? d.id.trim().slice(0, 32) : `cm_d_${i}`,
+        type: d.type as DeviceType,
+        asteroidId: d.asteroidId,
+        teamId: typeof d.teamId === 'string' ? d.teamId.slice(0, 24) : null,
+        localX,
+        localY,
+        localAngle,
+        active: d.active !== false,
+        gravityMode,
+        gyroMode,
+      });
+    }
+  }
+
   const now = Date.now();
   const map: CustomMapData = {
     id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim().slice(0, 40) : `cm_${now.toString(36)}`,
@@ -213,6 +259,7 @@ export function validateCustomMap(raw: unknown): { ok: true; map: CustomMapData 
     disastersEnabled: obj.disastersEnabled !== false,
     itemsEnabled: obj.itemsEnabled !== false,
     enabledDisasters,
+    devices: devices.length > 0 ? devices : undefined,
     updatedAt: isFiniteNum(obj.updatedAt) ? obj.updatedAt : now,
   };
 

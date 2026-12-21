@@ -11,6 +11,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
+import { DEVICE_LIST } from '../game/devices';
 import { SandboxSpawnKind } from '../game/engine';
 import { MATERIAL_LIST } from '../game/materials';
 import { DISASTER_KINDS, DISASTER_LABELS } from '../game/sim';
@@ -18,6 +19,7 @@ import { SUPPLY_ITEM_LIST } from '../game/supplyItems';
 import {
   AsteroidMaterial,
   AsteroidState,
+  DeviceType,
   DisasterKind,
   SandboxTool,
   SupplyItemType,
@@ -66,6 +68,17 @@ interface SandboxPanelProps {
   ) => void;
   onSelectWeapon: (weaponId: WeaponId) => void;
   onSaveCustomMap: (name: string) => { ok: boolean; msg: string };
+  deviceType: DeviceType;
+  onDeviceTypeChange: (type: DeviceType) => void;
+  infiniteFuel: boolean;
+  infiniteEnergy: boolean;
+  deviceInvincible: boolean;
+  onSetDeviceFlags: (patch: {
+    infiniteFuel?: boolean;
+    infiniteEnergy?: boolean;
+    deviceInvincible?: boolean;
+  }) => void;
+  onGiveDeviceCapsule: (type: DeviceType) => void;
 }
 
 const TOOLS: Array<{ id: SandboxTool; label: string }> = [
@@ -118,9 +131,16 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
   onPlayerAction,
   onSelectWeapon,
   onSaveCustomMap,
+  deviceType,
+  onDeviceTypeChange,
+  infiniteFuel,
+  infiniteEnergy,
+  deviceInvincible,
+  onSetDeviceFlags,
+  onGiveDeviceCapsule,
 }) => {
   const [open, setOpen] = useState(true);
-  const [tab, setTab] = useState<'tools' | 'spawn' | 'edit' | 'world'>('tools');
+  const [tab, setTab] = useState<'tools' | 'spawn' | 'devices' | 'edit' | 'world'>('tools');
   const [mapName, setMapName] = useState('MY SANDBOX');
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [itemPick, setItemPick] = useState<SupplyItemType>('medkit');
@@ -175,10 +195,11 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-4 border-b border-white/10 text-[10px] font-bold">
+      <div className="grid grid-cols-5 border-b border-white/10 text-[10px] font-bold">
         {([
           ['tools', 'ツール'],
           ['spawn', '生成'],
+          ['devices', '設備'],
           ['edit', '編集'],
           ['world', '環境'],
         ] as const).map(([id, label]) => (
@@ -280,6 +301,88 @@ export const SandboxPanel: React.FC<SandboxPanelProps> = ({
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === 'devices' && (
+          <div className="space-y-2.5">
+            <div className="text-[10px] font-bold text-slate-400">設備ツール (小惑星・設備をクリック)</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                ['device_place', '設備設置'],
+                ['device_delete', '削除'],
+                ['device_rotate', '回転'],
+                ['device_duplicate', '複製'],
+                ['device_toggle', '稼働切替'],
+              ] as Array<[SandboxTool, string]>).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onToolChange(id)}
+                  className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold transition ${
+                    activeTool === id
+                      ? 'border-cyan-400 bg-cyan-400/20 text-cyan-100'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="text-[10px] font-bold text-slate-400">設置する設備を選択</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {DEVICE_LIST.map((d) => (
+                <button
+                  key={d.type}
+                  type="button"
+                  onClick={() => {
+                    onDeviceTypeChange(d.type);
+                    onToolChange('device_place');
+                  }}
+                  className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[10px] font-bold transition ${
+                    deviceType === d.type
+                      ? 'border-amber-400 bg-amber-400/20 text-amber-100'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: d.color }}
+                  />
+                  <span className="truncate">{d.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onGiveDeviceCapsule(deviceType)}
+              className="w-full rounded-lg bg-cyan-500/80 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-cyan-400"
+            >
+              選択設備のカプセルを手持ちに追加
+            </button>
+
+            <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px] font-bold">
+              <ToggleChip
+                active={infiniteFuel}
+                label="燃料無限"
+                onClick={() => onSetDeviceFlags({ infiniteFuel: !infiniteFuel })}
+              />
+              <ToggleChip
+                active={infiniteEnergy}
+                label="電力無限"
+                onClick={() => onSetDeviceFlags({ infiniteEnergy: !infiniteEnergy })}
+              />
+              <ToggleChip
+                active={deviceInvincible}
+                label="設備無敵"
+                onClick={() => onSetDeviceFlags({ deviceInvincible: !deviceInvincible })}
+              />
+            </div>
+            <p className="text-[10px] leading-relaxed text-slate-400">
+              「設備設置」を選んで小惑星をクリックすると表面へ吸着配置します。
+            </p>
           </div>
         )}
 

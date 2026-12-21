@@ -90,6 +90,9 @@ export const DEFAULT_KEYBINDS = {
   dash: 'KeyE',
   jump: 'Space',
   grab: 'KeyG',
+  pilot: 'KeyG',
+  placeDevice: 'KeyB',
+  toggleDevice: 'KeyT',
 } as const;
 
 export const PHYSICS_V13_CONFIG = {

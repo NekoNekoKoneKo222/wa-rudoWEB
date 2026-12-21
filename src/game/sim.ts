@@ -45,6 +45,21 @@ import {
   TELESCOPE_CONFIG,
 } from './telescope';
 import {
+  absorbDamageWithAsteroidShields,
+  areDevicesEnabledForMode,
+  canPlaceDevice,
+  createDevice,
+  damageDevice,
+  DEVICE_LIMITS,
+  DEVICES_BY_TYPE,
+  findNearbyControlCore,
+  getDeviceWorldTransform,
+  inheritDevicesOnAsteroidSplit,
+  snapWorldToAsteroidSurface,
+  updateAsteroidDevices,
+  updateDeviceCapsules,
+} from './devices';
+import {
   AsteroidState,
   Difficulty,
   DisasterKind,
@@ -468,7 +483,29 @@ export function createWorld(
     streamMeteorTimer: 0,
     sandboxPaused: false,
     sandboxTimeScale: 1,
+    devices: [],
+    deviceCapsules: [],
+    deviceCapsuleTimer: 3.5,
+    devicesEnabled: areDevicesEnabledForMode(config.mode),
+    sandboxInfiniteFuel: false,
+    sandboxInfiniteEnergy: false,
+    sandboxDeviceInvincible: false,
   };
+
+  // Load initial devices from custom map if provided
+  if (isCustom && config.customMapData?.devices && config.customMapData.devices.length > 0) {
+    for (const d of config.customMapData.devices) {
+      if (!world.asteroids.some((a) => a.id === d.asteroidId)) continue;
+      world.devices!.push(
+        createDevice(d.id, d.type, d.asteroidId, d.localX, d.localY, d.localAngle, null, {
+          teamId: d.teamId ?? null,
+          active: d.active !== false,
+          gravityMode: d.gravityMode,
+          gyroMode: d.gyroMode,
+        })
+      );
+    }
+  }
 
   roster.slice(0, MAX_PLAYERS).forEach((entry, idx) => {
     world.players.push(
@@ -589,11 +626,32 @@ export function exitOrbit(
     const tx = -ry * p.orbitDir;
     const ty = rx * p.orbitDir;
     const speedMag = Math.max(Math.hypot(p.vx - ast.vx, p.vy - ast.vy), p.orbitSpeed);
-    p.vx = ast.vx + tx * speedMag;
-    p.vy = ast.vy + ty * speedMag;
+    let outVx = ast.vx + tx * speedMag;
+    let outVy = ast.vy + ty * speedMag;
+
+    // GRAVITY SLINGSHOT: only moving large asteroids grant bonus launch acceleration (prevents infinite stationary loops)
+    const astSpd = Math.hypot(ast.vx, ast.vy);
+    const boost = p.slingshotBoost ?? 0;
+    if (ast.radius >= 55 && astSpd >= 28 && boost > 0.08) {
+      const bonusSpd = Math.min(280, boost * (astSpd * 0.85));
+      outVx += tx * bonusSpd;
+      outVy += ty * bonusSpd;
+      events.push({ type: 'slingshot_boost', x: p.x, y: p.y, playerId: p.id, color: '#38BDF8', amount: Math.round(bonusSpd) });
+    }
+    const outSpd = Math.hypot(outVx, outVy);
+    const maxLaunch = 980;
+    if (outSpd > maxLaunch) {
+      outVx = (outVx / outSpd) * maxLaunch;
+      outVy = (outVy / outSpd) * maxLaunch;
+    }
+    p.vx = outVx;
+    p.vy = outVy;
   }
   p.orbitAsteroidId = null;
   p.orbitSpeed = 0;
+  p.slingshotBoost = 0;
+  p.slingshotExitVx = 0;
+  p.slingshotExitVy = 0;
   p.orbitCooldown = 0.22;
   p.lastOrbitExitAt = world.timeElapsed;
   if (p.moveState === 'ORBITING') {
@@ -1044,8 +1102,10 @@ export function stepWorld(
   // 4. Hazard fields (singularities, event horizon, repulsion, gravity shift, space freeze, ice trails)
   updateHazardFields(world, scaledDt, events);
 
-  // 5. Supply items
+  // 5. Supply items & v1.4 asteroid devices / capsules
   updateSupplyItems(world, scaledDt, events);
+  updateAsteroidDevices(world, inputs, scaledDt, events);
+  updateDeviceCapsules(world, scaledDt, (prefix) => nextId(world, prefix), events);
 
   // 6. Portals
   for (let i = world.portals.length - 1; i >= 0; i--) {
@@ -2195,8 +2255,20 @@ function updateAsteroids(world: WorldState, dt: number, events: SimEvent[]) {
               color: isBounce ? '#34D399' : '#FDE047',
             });
             const baseDmg = (relSpeed - DESTRUCTION_CONFIG.collisionDamageMinSpeed) * DESTRUCTION_CONFIG.collisionDamageScale;
-            if (a.breakable) toDamage.push({ ast: a, dmg: baseDmg * Math.min(2, massB / Math.max(1, massA)), dir: { x: -nx, y: -ny } });
-            if (b.breakable) toDamage.push({ ast: b, dmg: baseDmg * Math.min(2, massA / Math.max(1, massB)), dir: { x: nx, y: ny } });
+            if (a.breakable) {
+              toDamage.push({
+                ast: a,
+                dmg: Math.min(DEVICE_LIMITS.maxAsteroidCollisionDamage, baseDmg * Math.min(2, massB / Math.max(1, massA))),
+                dir: { x: -nx, y: -ny },
+              });
+            }
+            if (b.breakable) {
+              toDamage.push({
+                ast: b,
+                dmg: Math.min(DEVICE_LIMITS.maxAsteroidCollisionDamage, baseDmg * Math.min(2, massA / Math.max(1, massB))),
+                dir: { x: nx, y: ny },
+              });
+            }
           }
         }
       }
@@ -2223,7 +2295,10 @@ export function damageAsteroid(
   if (!world.asteroids.includes(ast)) return;
 
   const mult = attacker?.weaponId === 'splitter' ? DESTRUCTION_CONFIG.splitterDamageMultiplier : 1;
-  ast.hp -= amount * mult;
+  // v1.4 SHIELD GENERATOR intercepts asteroid damage first
+  const afterShield = absorbDamageWithAsteroidShields(world, ast, amount * mult, events);
+  if (afterShield <= 0) return;
+  ast.hp -= afterShield;
   if (attacker) {
     ast.launchedById = attacker.id;
     ast.launchTimer = METEOR_IMPACT_CONFIG.attackerTtl;
@@ -2264,6 +2339,9 @@ export function damageAsteroid(
         });
         world.asteroids.push(...frags);
       }
+
+      // v1.4 Inherit mounted devices to surviving fragments (no duplication!)
+      inheritDevicesOnAsteroidSplit(world, ast, frags, events);
 
       // Safely transition players who were standing on the destroyed asteroid
       for (const p of attachedPlayers) {
@@ -2510,6 +2588,8 @@ function updatePlayer(
       p.observationTimer = 0;
       p.observationEmpowered = false;
       p.orbitAngleAccum = 0;
+      p.pilotingAsteroidId = null;
+      p.pilotingCoreId = null;
       events.push({ type: 'attach', x: p.x, y: p.y, playerId: p.id, color: p.color });
     }
     return;
@@ -2596,6 +2676,132 @@ function updatePlayer(
   const rightY = Math.sin(p.angle);
   p.facing = aimDirX * rightX + aimDirY * rightY >= 0 ? 1 : -1;
 
+  // v1.4 Device Inventory slot cycling / device toggle / placement from capsule
+  if (inp.cycleDeviceSlot && p.deviceInventory && p.deviceInventory.length > 0) {
+    p.selectedDeviceSlot = ((p.selectedDeviceSlot ?? 0) + 1) % p.deviceInventory.length;
+  }
+  if (inp.toggleDeviceActive && world.devices && world.devices.length > 0) {
+    let closestDev = null;
+    let bestDevD = 130;
+    for (const d of world.devices) {
+      const ast = world.asteroids.find((a) => a.id === d.asteroidId);
+      if (!ast) continue;
+      const wt = getDeviceWorldTransform(ast, d);
+      const dd = Math.hypot(p.x - wt.x, p.y - wt.y);
+      if (dd < bestDevD) {
+        bestDevD = dd;
+        closestDev = d;
+      }
+    }
+    if (closestDev) {
+      if (closestDev.type === 'gravity_generator') {
+        const order = ['attract', 'repel', 'off'] as const;
+        const idx = order.indexOf(closestDev.gravityMode ?? 'attract');
+        closestDev.gravityMode = order[(idx + 1) % order.length];
+        closestDev.active = closestDev.gravityMode !== 'off';
+      } else if (closestDev.type === 'gyroscope') {
+        const order = ['stabilize', 'cw', 'ccw', 'stop'] as const;
+        const idx = order.indexOf(closestDev.gyroMode ?? 'stabilize');
+        closestDev.gyroMode = order[(idx + 1) % order.length];
+        closestDev.active = true;
+      } else {
+        closestDev.active = !closestDev.active;
+      }
+    }
+  }
+  if (inp.placeDevice && world.devicesEnabled && p.deviceInventory && p.deviceInventory.length > 0) {
+    const slot = Math.max(0, Math.min(p.deviceInventory.length - 1, p.selectedDeviceSlot ?? 0));
+    const devType = p.deviceInventory[slot];
+    const targetWorldX = p.x + Math.cos(inp.aimAngle) * Math.min(inp.aimDist || 120, DEVICE_LIMITS.placeMaxDistFromPlayer);
+    const targetWorldY = p.y + Math.sin(inp.aimAngle) * Math.min(inp.aimDist || 120, DEVICE_LIMITS.placeMaxDistFromPlayer);
+    let targetAst: AsteroidState | null = null;
+    let bestAD = Infinity;
+    for (const a of world.asteroids) {
+      if (a.attachable === false || a.kind === 'meteor' || a.radius < DEVICE_LIMITS.minAttachFragmentRadius) continue;
+      const d = Math.hypot(targetWorldX - a.x, targetWorldY - a.y) - a.radius;
+      if (d < 110 && d < bestAD && Math.hypot(p.x - a.x, p.y - a.y) - a.radius < DEVICE_LIMITS.placeMaxDistFromPlayer) {
+        bestAD = d;
+        targetAst = a;
+      }
+    }
+    if (targetAst) {
+      const snap = snapWorldToAsteroidSurface(targetAst, targetWorldX, targetWorldY);
+      const valid = canPlaceDevice(world, targetAst, devType, snap.localX, snap.localY);
+      if (valid.ok) {
+        if (!world.devices) world.devices = [];
+        world.devices.push(
+          createDevice(
+            nextId(world, 'dev'),
+            devType,
+            targetAst.id,
+            snap.localX,
+            snap.localY,
+            snap.localAngle + (inp.placeAngle ?? 0),
+            p.id
+          )
+        );
+        p.deviceInventory.splice(slot, 1);
+        p.selectedDeviceSlot = Math.max(0, Math.min(p.deviceInventory.length - 1, slot));
+        events.push({
+          type: 'device_placed',
+          x: snap.worldX,
+          y: snap.worldY,
+          playerId: p.id,
+          color: DEVICES_BY_TYPE[devType].color,
+        });
+      }
+    }
+  }
+
+  // v1.4 Pilot Mode enter / exit (G key or iPad button) — isolated from walking/shooting
+  if (inp.pilotToggle && p.ragdollTimer <= 0) {
+    if (p.pilotingAsteroidId) {
+      p.pilotingAsteroidId = null;
+      p.pilotingCoreId = null;
+      events.push({ type: 'pilot_exit', x: p.x, y: p.y, playerId: p.id, color: '#FACC15' });
+    } else if (world.devicesEnabled) {
+      const nearCore = findNearbyControlCore(world, p);
+      if (nearCore) {
+        exitOrbit(world, p, events, false);
+        p.pilotingAsteroidId = nearCore.asteroid.id;
+        p.pilotingCoreId = nearCore.core.id;
+        p.observationTimer = 0;
+        p.observationEmpowered = false;
+        events.push({
+          type: 'pilot_enter',
+          x: nearCore.asteroid.x,
+          y: nearCore.asteroid.y,
+          playerId: p.id,
+          color: '#FACC15',
+        });
+      }
+    }
+  }
+
+  if (p.pilotingAsteroidId && p.ragdollTimer <= 0) {
+    const ast = world.asteroids.find((a) => a.id === p.pilotingAsteroidId);
+    const core = world.devices?.find((d) => d.id === p.pilotingCoreId && d.type === 'control_core');
+    if (!ast || !core) {
+      p.pilotingAsteroidId = null;
+      p.pilotingCoreId = null;
+      events.push({ type: 'pilot_exit', x: p.x, y: p.y, playerId: p.id, color: '#FACC15' });
+    } else {
+      // Keep pilot seated on core while still vulnerable to enemy hits
+      const wt = getDeviceWorldTransform(ast, core);
+      p.x = wt.x + Math.cos(wt.angle) * 16;
+      p.y = wt.y + Math.sin(wt.angle) * 16;
+      p.vx = ast.vx;
+      p.vy = ast.vy;
+      p.angle = wt.angle + Math.PI / 2;
+      p.normalX = Math.cos(wt.angle);
+      p.normalY = Math.sin(wt.angle);
+      p.grounded = true;
+      p.moveState = 'ATTACHED';
+      p.attachedAsteroidId = ast.id;
+      return;
+    }
+  }
+
   // RAGDOLL state + v1.3 Recovery Actions (BODY ROTATION, EMERGENCY THRUSTER, SURFACE GRAB)
   if (p.ragdollTimer > 0) {
     if ((p.observationTimer ?? 0) > 0) {
@@ -2609,6 +2815,11 @@ function updatePlayer(
         weaponId: 'telescope',
         color: TELESCOPE_CONFIG.colors.lensCore,
       });
+    }
+    if (p.pilotingAsteroidId) {
+      p.pilotingAsteroidId = null;
+      p.pilotingCoreId = null;
+      events.push({ type: 'pilot_exit', x: p.x, y: p.y, playerId: p.id, color: '#FACC15' });
     }
     p.moveState = 'RAGDOLL';
     p.orbitAsteroidId = null;
@@ -2868,6 +3079,24 @@ function updatePlayer(
         p.y += p.vy * dt;
         p.angle = Math.atan2(ry, rx) + Math.PI / 2;
         p.afterimageTimer = 0.06;
+
+        // v1.4 GRAVITY SLINGSHOT accumulation (strictly requires moving large asteroid!)
+        const anchorSpd = Math.hypot(anchor.vx, anchor.vy);
+        if (anchor.radius >= 55 && anchorSpd >= 28) {
+          const align = (tx * anchor.vx + ty * anchor.vy) / anchorSpd;
+          if (align > 0.2) {
+            p.slingshotBoost = Math.min(1.0, (p.slingshotBoost ?? 0) + dt * 0.85 * align);
+          } else {
+            p.slingshotBoost = Math.max(0, (p.slingshotBoost ?? 0) - dt * 0.3);
+          }
+          const bonusSpd = Math.min(280, (p.slingshotBoost ?? 0) * anchorSpd * 0.85);
+          p.slingshotExitVx = anchor.vx + tx * (p.orbitSpeed + bonusSpd);
+          p.slingshotExitVy = anchor.vy + ty * (p.orbitSpeed + bonusSpd);
+        } else {
+          p.slingshotBoost = Math.max(0, (p.slingshotBoost ?? 0) - dt * 1.2);
+          p.slingshotExitVx = anchor.vx + tx * p.orbitSpeed;
+          p.slingshotExitVy = anchor.vy + ty * p.orbitSpeed;
+        }
 
         // Check obstacle collision (never phase through another asteroid!)
         const others = world.asteroids.filter((a) => a.id !== anchor.id);
@@ -4102,7 +4331,27 @@ function updateProjectiles(world: WorldState, dt: number, events: SimEvent[]) {
             : pr.kind === 'splitter_slash'
               ? pr.damage * 2.2
               : pr.damage * 1.65;
-        damageAsteroid(world, earliestAst.ast, rockDmg, events, owner, hitDir);
+        // v1.4 Check if projectile directly hit a mounted device on this asteroid
+        if (world.devices && world.devices.length > 0) {
+          const hitShield = absorbDamageWithAsteroidShields(world, earliestAst.ast, rockDmg, events);
+          if (hitShield > 0) {
+            let hitDev = false;
+            for (const d of [...world.devices]) {
+              if (d.asteroidId !== earliestAst.ast.id) continue;
+              const wt = getDeviceWorldTransform(earliestAst.ast, d);
+              if (Math.hypot(earliestAst.x - wt.x, earliestAst.y - wt.y) <= DEVICES_BY_TYPE[d.type].radius + pr.radius + 10) {
+                damageDevice(world, d, hitShield, events);
+                hitDev = true;
+                break;
+              }
+            }
+            if (!hitDev) {
+              damageAsteroid(world, earliestAst.ast, hitShield, events, owner, hitDir);
+            }
+          }
+        } else {
+          damageAsteroid(world, earliestAst.ast, rockDmg, events, owner, hitDir);
+        }
         if (pr.kind === 'star_shot') {
           events.push({
             type: 'explosion',
@@ -4218,7 +4467,26 @@ function updateProjectiles(world: WorldState, dt: number, events: SimEvent[]) {
         pr.hitIds = [];
       } else {
         const rockDmg = pr.kind === 'splitter_slash' ? pr.damage * 2.2 : pr.damage * 1.65;
-        damageAsteroid(world, col.asteroid, rockDmg, events, owner, hitDir);
+        if (world.devices && world.devices.length > 0) {
+          const hitShield = absorbDamageWithAsteroidShields(world, col.asteroid, rockDmg, events);
+          if (hitShield > 0) {
+            let hitDev = false;
+            for (const d of [...world.devices]) {
+              if (d.asteroidId !== col.asteroid.id) continue;
+              const wt = getDeviceWorldTransform(col.asteroid, d);
+              if (Math.hypot(col.x - wt.x, col.y - wt.y) <= DEVICES_BY_TYPE[d.type].radius + pr.radius + 10) {
+                damageDevice(world, d, hitShield, events);
+                hitDev = true;
+                break;
+              }
+            }
+            if (!hitDev) {
+              damageAsteroid(world, col.asteroid, hitShield, events, owner, hitDir);
+            }
+          }
+        } else {
+          damageAsteroid(world, col.asteroid, rockDmg, events, owner, hitDir);
+        }
 
         if (pr.kind === 'rocket' || pr.kind === 'solar_empowered' || pr.kind === 'white_hole_orb') {
           events.push({ type: 'explosion', x: pr.x, y: pr.y, radius: 46, color: pr.color });

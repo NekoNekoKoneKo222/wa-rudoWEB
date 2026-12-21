@@ -1,719 +1,709 @@
-import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent } from 'react';
-import { ArrowUp, Hand, Package, RefreshCw, Swords, Wind, X } from 'lucide-react';
-import type { FighterInput, WeaponId } from '../shared/types.ts';
-import type { AimActionKind } from '../game/renderer.ts';
-import type { HudSnapshot, TouchAimGesture, TouchPulseKey, TouchPulseOptions } from '../game/controller.ts';
-import { WeaponIcon } from './WeaponIcon.tsx';
+import React, { useRef, useState } from 'react';
+import { GameEngine } from '../game/engine';
 
-interface TouchControlsProps {
-  hudLocal: HudSnapshot['local'];
-  colorLevel: number;
-  onChange: (patch: Partial<FighterInput> & { aimActive?: boolean }) => void;
-  onFirePulse: (key: TouchPulseKey, opts?: TouchPulseOptions) => void;
-  onLockAim: (angle?: number, autoAim?: boolean, durationMs?: number) => void;
-  onAimPreview: (gesture: TouchAimGesture | null) => void;
+interface Props {
+  engineRef: React.MutableRefObject<GameEngine | null>;
+  adhesionOn: boolean;
+  skillCooldown: number;
+  dashCooldown: number;
+  canOrbit?: boolean;
+  isOrbiting?: boolean;
+  ragdolled?: boolean;
+  canCancelSkill?: boolean;
+  isPiloting?: boolean;
+  canPilot?: boolean;
+  hasDeviceCapsule?: boolean;
+  devicesEnabled?: boolean;
 }
 
-interface ActionStickState {
-  pointerId: number | null;
+interface FloatingStickState {
+  active: boolean;
   originX: number;
   originY: number;
-  dragged: boolean;
-  cancelled: boolean;
+  knobX: number;
+  knobY: number;
   angle: number;
-  power: number;
-  downAt: number;
+  magnitude: number;
 }
 
-const STICK_DRAG_THRESHOLD = 20;
-const STICK_CANCEL_RADIUS = 14;
-const STICK_MAX_R = 40;
-const MOVE_MAX_R = 44;
-const MOVE_JUMP_THRESHOLD = -32;
+const INACTIVE_STICK: FloatingStickState = {
+  active: false,
+  originX: 0,
+  originY: 0,
+  knobX: 0,
+  knobY: 0,
+  angle: 0,
+  magnitude: 0,
+};
 
-function hapticTap(ms = 10): void {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(ms);
-    }
-  } catch {
-    // ignore unsupported vibration API
-  }
-}
-
+/** iPad・スマートフォン向けフローティング・ツインスティック＋マルチタッチ操作（拡大・スクロール完全防止）。 */
 export function TouchControls({
-  hudLocal,
-  colorLevel,
-  onChange,
-  onFirePulse,
-  onLockAim,
-  onAimPreview,
-}: TouchControlsProps) {
-  // Left floating movement joystick (DOM transforms via refs to avoid React re-renders per frame)
-  const movePtr = useRef<number | null>(null);
-  const moveCenter = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  engineRef,
+  adhesionOn,
+  skillCooldown,
+  dashCooldown,
+  canOrbit = false,
+  isOrbiting = false,
+  ragdolled = false,
+  canCancelSkill = false,
+  isPiloting = false,
+  canPilot = false,
+  hasDeviceCapsule = false,
+  devicesEnabled = false,
+}: Props) {
+  const moveTouchId = useRef<number | null>(null);
+  const aimTouchId = useRef<number | null>(null);
+  const fireBtnTouchId = useRef<number | null>(null);
+  const skillBtnTouchId = useRef<number | null>(null);
+
   const moveZoneRef = useRef<HTMLDivElement | null>(null);
-  const moveRingRef = useRef<HTMLDivElement | null>(null);
-  const moveKnobRef = useRef<HTMLDivElement | null>(null);
-  const moveJumpActive = useRef(false);
-  const [moveEngaged, setMoveEngaged] = useState(false);
-  const [moveJumpLit, setMoveJumpLit] = useState(false);
+  const aimZoneRef = useRef<HTMLDivElement | null>(null);
 
-  // Action stick refs (ATK, SKILL, GRAB) — direct DOM knob transforms for 60-120fps touch feel
-  const atkKnobRef = useRef<HTMLDivElement | null>(null);
-  const skillKnobRef = useRef<HTMLDivElement | null>(null);
-  const grabKnobRef = useRef<HTMLDivElement | null>(null);
-  const atkState = useRef<ActionStickState>({
-    pointerId: null, originX: 0, originY: 0, dragged: false, cancelled: false, angle: 0, power: 0, downAt: 0,
-  });
-  const skillState = useRef<ActionStickState>({
-    pointerId: null, originX: 0, originY: 0, dragged: false, cancelled: false, angle: 0, power: 0, downAt: 0,
-  });
-  const grabState = useRef<ActionStickState>({
-    pointerId: null, originX: 0, originY: 0, dragged: false, cancelled: false, angle: 0, power: 0, downAt: 0,
-  });
+  const moveOriginRef = useRef({ x: 0, y: 0 });
+  const aimOriginRef = useRef({ x: 0, y: 0 });
+  const aimStickFiringRef = useRef(false);
+  const fireBtnDownRef = useRef(false);
 
-  // Discrete UI state (only flips on engage/cancel/release — never on pointer move)
-  const [atkUi, setAtkUi] = useState<'IDLE' | 'AUTO' | 'AIM' | 'CANCEL'>('IDLE');
-  const [skillUi, setSkillUi] = useState<'IDLE' | 'AUTO' | 'AIM' | 'CANCEL'>('IDLE');
-  const [grabUi, setGrabUi] = useState<'IDLE' | 'HOLD' | 'AIM'>('IDLE');
-  const [pressed, setPressed] = useState<Record<string, boolean>>({});
-  const btnPtrs = useRef<Record<string, number | null>>({});
+  const [moveStick, setMoveStick] = useState<FloatingStickState>(INACTIVE_STICK);
+  const [aimStick, setAimStick] = useState<FloatingStickState>(INACTIVE_STICK);
+  const [fireBtnPressed, setFireBtnPressed] = useState(false);
+  const [skillBtnPressed, setSkillBtnPressed] = useState(false);
 
-  // Clear all active touches safely on unmount
-  useEffect(() => {
-    return () => {
-      onAimPreview(null);
-      onChange({ moveX: 0, jump: false, leftAction: false, limp: false, aimActive: false });
-    };
-  }, [onAimPreview, onChange]);
+  const MAX_RADIUS = 56;
+  const MOVE_DEADZONE = 0.1;
+  const AIM_DEADZONE = 8;
+  const AIM_AUTO_FIRE_DIST = 18;
 
-  const activeWeaponId: WeaponId = hudLocal?.heldWeaponType ?? hudLocal?.chosenWeapon ?? 'EMPTY_HAND';
-  const hasWeapon = Boolean(hudLocal?.heldWeaponType);
-  const inAttackRange = Boolean(hudLocal?.inAttackRange);
-  const inGrabRange = Boolean(hudLocal?.inGrabRange);
-  const pickupNearby = Boolean(hudLocal?.pickupNearby);
-  const abilityCd = hudLocal?.abilityCd ?? 0;
-  const abilityMaxCd = Math.max(0.1, hudLocal?.abilityMaxCd ?? 1);
-  const abilityReady = abilityCd <= 0.01;
-  const abilityProgress = abilityReady ? 1 : Math.max(0, Math.min(1, 1 - abilityCd / abilityMaxCd));
-  const polarityCd = hudLocal?.polarityCd ?? 0;
-  const polarity = hudLocal?.polarity ?? 'BLACK';
-  const hasColor = colorLevel >= 25;
-  const isSuction = activeWeaponId === 'SUCTION';
-  const suctionOn = Boolean(hudLocal?.suctionOn);
-  const suctionMode = hudLocal?.suctionMode ?? 'PRECISE';
-  const suctionCd = hudLocal?.suctionCd ?? 0;
-
-  // --- Secondary hold/pulse button helpers ---
-  const setHoldBtn = (key: 'jump' | 'limp', label: string, down: boolean) => {
-    setPressed((prev) => (prev[label] === down ? prev : { ...prev, [label]: down }));
-    onChange({ [key]: down });
+  const syncFire = () => {
+    engineRef.current?.setTouchFire(aimStickFiringRef.current || fireBtnDownRef.current);
   };
 
-  const makeHoldHandlers = (key: 'jump' | 'limp', label: string) => ({
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      btnPtrs.current[label] = e.pointerId;
-      setHoldBtn(key, label, true);
-    },
-    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
-      if (btnPtrs.current[label] === e.pointerId) {
-        btnPtrs.current[label] = null;
-        setHoldBtn(key, label, false);
-      }
-    },
-    onPointerCancel: (e: PointerEvent<HTMLButtonElement>) => {
-      if (btnPtrs.current[label] === e.pointerId) {
-        btnPtrs.current[label] = null;
-        setHoldBtn(key, label, false);
-      }
-    },
-    onLostPointerCapture: () => {
-      if (btnPtrs.current[label] !== null) {
-        btnPtrs.current[label] = null;
-        setHoldBtn(key, label, false);
-      }
-    },
-  });
-
-  const makePulseHandlers = (key: TouchPulseKey, label: string) => ({
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      btnPtrs.current[label] = e.pointerId;
-      setPressed((prev) => ({ ...prev, [label]: true }));
-      onFirePulse(key, { autoAim: key === 'interact' });
-    },
-    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
-      if (btnPtrs.current[label] === e.pointerId) {
-        btnPtrs.current[label] = null;
-        setPressed((prev) => ({ ...prev, [label]: false }));
-      }
-    },
-    onPointerCancel: () => {
-      btnPtrs.current[label] = null;
-      setPressed((prev) => ({ ...prev, [label]: false }));
-    },
-    onLostPointerCapture: () => {
-      btnPtrs.current[label] = null;
-      setPressed((prev) => ({ ...prev, [label]: false }));
-    },
-  });
-
-  // --- Left floating virtual joystick (anchors under thumb + up-flick jumps) ---
-  const handleMoveDown = (e: PointerEvent<HTMLDivElement>) => {
+  const clampTouch = (e: React.TouchEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (movePtr.current !== null || !moveZoneRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const zoneRect = moveZoneRef.current.getBoundingClientRect();
-    movePtr.current = e.pointerId;
-    moveCenter.current = { x: e.clientX, y: e.clientY };
-
-    // Anchor floating ring directly at touch origin (clamped slightly inside zone)
-    const ox = e.clientX - zoneRect.left;
-    const oy = e.clientY - zoneRect.top;
-    if (moveRingRef.current) {
-      moveRingRef.current.style.left = `${ox}px`;
-      moveRingRef.current.style.top = `${oy}px`;
-      moveRingRef.current.style.transform = 'translate(-50%, -50%)';
-    }
-    if (moveKnobRef.current) {
-      moveKnobRef.current.style.transform = 'translate(0px, 0px)';
-    }
-    setMoveEngaged(true);
-    updateMove(e.clientX, e.clientY);
   };
 
-  const updateMove = (cx: number, cy: number) => {
-    const dx = cx - moveCenter.current.x;
-    const dy = cy - moveCenter.current.y;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(MOVE_MAX_R, dist);
-    const ang = Math.atan2(dy, dx);
-    const kx = dist > 1 ? Math.cos(ang) * clamped : 0;
-    const ky = dist > 1 ? Math.sin(ang) * clamped : 0;
-
-    if (moveKnobRef.current) {
-      moveKnobRef.current.style.transform = `translate(${kx}px, ${ky}px)`;
-    }
-
-    const normX = Math.max(-1, Math.min(1, kx / MOVE_MAX_R));
-    const moveX = Math.abs(normX) < 0.14 ? 0 : normX;
-    // Pushing sharply upward triggers jump naturally like Brawl Stars/platform brawlers
-    const shouldJump = dy < MOVE_JUMP_THRESHOLD && Math.abs(dy) > Math.abs(dx) * 0.72;
-    if (shouldJump !== moveJumpActive.current) {
-      moveJumpActive.current = shouldJump;
-      setMoveJumpLit(shouldJump);
-    }
-    onChange({ moveX, jump: shouldJump || Boolean(btnPtrs.current.JUMP !== null && btnPtrs.current.JUMP !== undefined) });
+  // --- 左：フローティング移動スティック（広いゾーンのどこを触っても即反応＆追従ベース） ---
+  const handleMoveStart = (e: React.TouchEvent) => {
+    clampTouch(e);
+    if (moveTouchId.current !== null) return;
+    const t = e.changedTouches[0];
+    if (!t || !moveZoneRef.current) return;
+    const rect = moveZoneRef.current.getBoundingClientRect();
+    moveTouchId.current = t.identifier;
+    moveOriginRef.current = { x: t.clientX, y: t.clientY };
+    setMoveStick({
+      active: true,
+      originX: t.clientX - rect.left,
+      originY: t.clientY - rect.top,
+      knobX: 0,
+      knobY: 0,
+      angle: 0,
+      magnitude: 0,
+    });
+    engineRef.current?.setTouchMove(0, 0);
   };
 
-  const releaseMove = () => {
-    movePtr.current = null;
-    if (moveRingRef.current) {
-      moveRingRef.current.style.left = '50%';
-      moveRingRef.current.style.top = '50%';
-      moveRingRef.current.style.transform = 'translate(-50%, -50%)';
-    }
-    if (moveKnobRef.current) {
-      moveKnobRef.current.style.transform = 'translate(0px, 0px)';
-    }
-    moveJumpActive.current = false;
-    setMoveEngaged(false);
-    setMoveJumpLit(false);
-    onChange({ moveX: 0, jump: Boolean(btnPtrs.current.JUMP !== null && btnPtrs.current.JUMP !== undefined) });
-  };
+  const handleMoveMove = (e: React.TouchEvent) => {
+    clampTouch(e);
+    if (moveTouchId.current === null || !moveZoneRef.current) return;
+    const rect = moveZoneRef.current.getBoundingClientRect();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== moveTouchId.current) continue;
 
-  // --- Brawl Stars Aim-and-Release stick factory (for ATK & SKILL) ---
-  const createAimStick = (
-    kind: Extract<AimActionKind, 'ATK' | 'SKILL'>,
-    pulseKey: 'rightAction' | 'ability',
-    stateRef: typeof atkState,
-    knobRef: typeof atkKnobRef,
-    setUi: (s: 'IDLE' | 'AUTO' | 'AIM' | 'CANCEL') => void,
-  ) => ({
-    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (stateRef.current.pointerId !== null) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const rect = e.currentTarget.getBoundingClientRect();
-      stateRef.current = {
-        pointerId: e.pointerId,
-        originX: rect.left + rect.width / 2,
-        originY: rect.top + rect.height / 2,
-        dragged: false,
-        cancelled: false,
-        angle: 0,
-        power: 0.4,
-        downAt: performance.now(),
-      };
-      if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)';
-      setUi('AUTO');
-      onAimPreview({
+      let ox = moveOriginRef.current.x;
+      let oy = moveOriginRef.current.y;
+      let dx = t.clientX - ox;
+      let dy = t.clientY - oy;
+      let dist = Math.hypot(dx, dy);
+
+      // 大きく動かしたときはスティックの支点を指に追従させ、切り返しを瞬時にする
+      if (dist > MAX_RADIUS) {
+        const excess = dist - MAX_RADIUS;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        ox += ux * excess * 0.85;
+        oy += uy * excess * 0.85;
+        // 画面外に逃げないようゾーン内にクランプ
+        const pad = 42;
+        ox = Math.max(rect.left + pad, Math.min(rect.right - pad, ox));
+        oy = Math.max(rect.top + pad, Math.min(rect.bottom - pad, oy));
+        moveOriginRef.current = { x: ox, y: oy };
+        dx = t.clientX - ox;
+        dy = t.clientY - oy;
+        dist = Math.hypot(dx, dy);
+      }
+
+      const scale = dist > MAX_RADIUS ? MAX_RADIUS / dist : 1;
+      const kx = dx * scale;
+      const ky = dy * scale;
+      const rawMag = Math.min(1, dist / MAX_RADIUS);
+      const angle = Math.atan2(dy, dx);
+
+      setMoveStick({
         active: true,
-        kind,
-        angle: 0,
-        power: 0.55,
-        cancelled: false,
-        autoAim: true,
+        originX: ox - rect.left,
+        originY: oy - rect.top,
+        knobX: kx,
+        knobY: ky,
+        angle,
+        magnitude: rawMag,
       });
-    },
-    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      const st = stateRef.current;
-      if (st.pointerId !== e.pointerId) return;
-      const dx = e.clientX - st.originX;
-      const dy = e.clientY - st.originY;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(STICK_MAX_R, dist);
-      const ang = Math.atan2(dy, dx);
-      if (knobRef.current) {
-        knobRef.current.style.transform = `translate(${dist > 1 ? Math.cos(ang) * clamped : 0}px, ${dist > 1 ? Math.sin(ang) * clamped : 0}px)`;
-      }
 
-      if (!st.dragged && dist >= STICK_DRAG_THRESHOLD) {
-        st.dragged = true;
-      }
-
-      if (st.dragged) {
-        const cancelled = dist < STICK_CANCEL_RADIUS;
-        st.cancelled = cancelled;
-        st.angle = ang;
-        st.power = Math.max(0.25, Math.min(1, dist / STICK_MAX_R));
-        setUi(cancelled ? 'CANCEL' : 'AIM');
-        onAimPreview({
-          active: true,
-          kind,
-          angle: ang,
-          power: st.power,
-          cancelled,
-          autoAim: false,
-        });
-      }
-    },
-    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
-      const st = stateRef.current;
-      if (st.pointerId !== e.pointerId) return;
-      st.pointerId = null;
-      if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)';
-      setUi('IDLE');
-      onAimPreview(null);
-
-      if (st.dragged) {
-        if (!st.cancelled) {
-          hapticTap(10);
-          onFirePulse(pulseKey, { angle: st.angle });
-        }
+      if (rawMag < MOVE_DEADZONE) {
+        engineRef.current?.setTouchMove(0, 0);
       } else {
-        // Quick tap: Brawl Stars instant auto-aim toward nearest living opponent!
-        hapticTap(10);
-        onFirePulse(pulseKey, { autoAim: true });
+        const remapped = (rawMag - MOVE_DEADZONE) / (1 - MOVE_DEADZONE);
+        engineRef.current?.setTouchMove(Math.cos(angle) * remapped, Math.sin(angle) * remapped);
       }
-    },
-    onPointerCancel: (e: PointerEvent<HTMLDivElement>) => {
-      if (stateRef.current.pointerId === e.pointerId) {
-        stateRef.current.pointerId = null;
-        if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)';
-        setUi('IDLE');
-        onAimPreview(null);
-      }
-    },
-    onLostPointerCapture: () => {
-      if (stateRef.current.pointerId !== null) {
-        stateRef.current.pointerId = null;
-        if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)';
-        setUi('IDLE');
-        onAimPreview(null);
-      }
-    },
-  });
-
-  // --- GRAB stick: hold to grab immediately, drag to aim throw, release to throw in exact direction ---
-  const grabHandlers = {
-    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (grabState.current.pointerId !== null) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const rect = e.currentTarget.getBoundingClientRect();
-      grabState.current = {
-        pointerId: e.pointerId,
-        originX: rect.left + rect.width / 2,
-        originY: rect.top + rect.height / 2,
-        dragged: false,
-        cancelled: false,
-        angle: 0,
-        power: 0.5,
-        downAt: performance.now(),
-      };
-      if (grabKnobRef.current) grabKnobRef.current.style.transform = 'translate(0px, 0px)';
-      setGrabUi('HOLD');
-      onLockAim(undefined, true, 160);
-      onChange({ leftAction: true });
-      onAimPreview({
-        active: true,
-        kind: 'GRAB',
-        angle: 0,
-        power: 0.5,
-        cancelled: false,
-        autoAim: true,
-      });
-    },
-    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      const st = grabState.current;
-      if (st.pointerId !== e.pointerId) return;
-      const dx = e.clientX - st.originX;
-      const dy = e.clientY - st.originY;
-      const dist = Math.hypot(dx, dy);
-      const maxR = 30;
-      const clamped = Math.min(maxR, dist);
-      const ang = Math.atan2(dy, dx);
-      if (grabKnobRef.current) {
-        grabKnobRef.current.style.transform = `translate(${dist > 1 ? Math.cos(ang) * clamped : 0}px, ${dist > 1 ? Math.sin(ang) * clamped : 0}px)`;
-      }
-      if (dist >= 12) {
-        st.dragged = true;
-        st.angle = ang;
-        st.power = Math.max(0.3, Math.min(1, dist / maxR));
-        setGrabUi('AIM');
-        onChange({ aimAngle: ang, aimActive: true });
-        onAimPreview({
-          active: true,
-          kind: 'GRAB',
-          angle: ang,
-          power: st.power,
-          cancelled: false,
-          autoAim: false,
-        });
-      }
-    },
-    onPointerUp: (e: PointerEvent<HTMLDivElement>) => {
-      const st = grabState.current;
-      if (st.pointerId !== e.pointerId) return;
-      st.pointerId = null;
-      if (grabKnobRef.current) grabKnobRef.current.style.transform = 'translate(0px, 0px)';
-      setGrabUi('IDLE');
-      onAimPreview(null);
-      if (st.dragged) {
-        onLockAim(st.angle, false, 140);
-      } else {
-        onLockAim(undefined, true, 140);
-      }
-      onChange({ leftAction: false });
-    },
-    onPointerCancel: (e: PointerEvent<HTMLDivElement>) => {
-      if (grabState.current.pointerId === e.pointerId) {
-        grabState.current.pointerId = null;
-        if (grabKnobRef.current) grabKnobRef.current.style.transform = 'translate(0px, 0px)';
-        setGrabUi('IDLE');
-        onAimPreview(null);
-        onChange({ leftAction: false });
-      }
-    },
-    onLostPointerCapture: () => {
-      if (grabState.current.pointerId !== null) {
-        grabState.current.pointerId = null;
-        if (grabKnobRef.current) grabKnobRef.current.style.transform = 'translate(0px, 0px)';
-        setGrabUi('IDLE');
-        onAimPreview(null);
-        onChange({ leftAction: false });
-      }
-    },
+    }
   };
 
-  const atkHandlers = createAimStick('ATK', 'rightAction', atkState, atkKnobRef, setAtkUi);
-  const skillHandlers = createAimStick('SKILL', 'ability', skillState, skillKnobRef, setSkillUi);
+  const handleMoveEnd = (e: React.TouchEvent) => {
+    clampTouch(e);
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === moveTouchId.current) {
+        moveTouchId.current = null;
+        setMoveStick(INACTIVE_STICK);
+        engineRef.current?.setTouchMove(0, 0);
+      }
+    }
+  };
 
-  const cdCircumference = 2 * Math.PI * 30;
-  const cdDashOffset = cdCircumference * (1 - abilityProgress);
+  // --- 右：フローティング照準＆オート射撃スティック ---
+  const handleAimStart = (e: React.TouchEvent) => {
+    clampTouch(e);
+    if (aimTouchId.current !== null) return;
+    const t = e.changedTouches[0];
+    if (!t || !aimZoneRef.current) return;
+    const rect = aimZoneRef.current.getBoundingClientRect();
+    aimTouchId.current = t.identifier;
+    aimOriginRef.current = { x: t.clientX, y: t.clientY };
+    aimStickFiringRef.current = false;
+    setAimStick({
+      active: true,
+      originX: t.clientX - rect.left,
+      originY: t.clientY - rect.top,
+      knobX: 0,
+      knobY: 0,
+      angle: 0,
+      magnitude: 0,
+    });
+  };
 
-  const utilBtnCls = (label: string, dark = false) =>
-    `game-touch-surface h-11 min-w-[48px] px-2 rounded-full border-2 border-[#111113] font-display text-[10px] leading-none flex items-center justify-center gap-1 select-none shadow-[2px_2px_0_#111113] transition-colors ${
-      pressed[label]
-        ? 'bg-[#D92638] text-white translate-y-[1px] shadow-none'
-        : dark
-          ? 'bg-[#111113]/90 text-[#F5F4EE]'
-          : 'bg-[#F5F4EE]/88 text-[#111113]'
-    }`;
+  const handleAimMove = (e: React.TouchEvent) => {
+    clampTouch(e);
+    if (aimTouchId.current === null || !aimZoneRef.current) return;
+    const rect = aimZoneRef.current.getBoundingClientRect();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== aimTouchId.current) continue;
+
+      let ox = aimOriginRef.current.x;
+      let oy = aimOriginRef.current.y;
+      let dx = t.clientX - ox;
+      let dy = t.clientY - oy;
+      let dist = Math.hypot(dx, dy);
+
+      if (dist > MAX_RADIUS + 20) {
+        const excess = dist - (MAX_RADIUS + 20);
+        const ux = dx / dist;
+        const uy = dy / dist;
+        ox += ux * excess * 0.7;
+        oy += uy * excess * 0.7;
+        const pad = 42;
+        ox = Math.max(rect.left + pad, Math.min(rect.right - pad, ox));
+        oy = Math.max(rect.top + pad, Math.min(rect.bottom - pad, oy));
+        aimOriginRef.current = { x: ox, y: oy };
+        dx = t.clientX - ox;
+        dy = t.clientY - oy;
+        dist = Math.hypot(dx, dy);
+      }
+
+      const scale = dist > MAX_RADIUS ? MAX_RADIUS / dist : 1;
+      const kx = dx * scale;
+      const ky = dy * scale;
+      const rawMag = Math.min(1, dist / MAX_RADIUS);
+      const angle = Math.atan2(dy, dx);
+
+      setAimStick({
+        active: true,
+        originX: ox - rect.left,
+        originY: oy - rect.top,
+        knobX: kx,
+        knobY: ky,
+        angle,
+        magnitude: rawMag,
+      });
+
+      if (dist > AIM_DEADZONE) {
+        engineRef.current?.setTouchAim(angle);
+      }
+      const shouldFire = dist > AIM_AUTO_FIRE_DIST;
+      if (shouldFire !== aimStickFiringRef.current) {
+        aimStickFiringRef.current = shouldFire;
+        syncFire();
+      }
+    }
+  };
+
+  const handleAimEnd = (e: React.TouchEvent) => {
+    clampTouch(e);
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === aimTouchId.current) {
+        aimTouchId.current = null;
+        aimStickFiringRef.current = false;
+        setAimStick(INACTIVE_STICK);
+        syncFire();
+        engineRef.current?.setTouchAim(null);
+      }
+    }
+  };
+
+  const handleFireBtnStart = (e: React.TouchEvent) => {
+    clampTouch(e);
+    const t = e.changedTouches[0];
+    if (!t) return;
+    fireBtnTouchId.current = t.identifier;
+    fireBtnDownRef.current = true;
+    setFireBtnPressed(true);
+    syncFire();
+  };
+
+  const handleFireBtnEnd = (e: React.TouchEvent) => {
+    clampTouch(e);
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === fireBtnTouchId.current) {
+        fireBtnTouchId.current = null;
+        fireBtnDownRef.current = false;
+        setFireBtnPressed(false);
+        syncFire();
+      }
+    }
+  };
+
+  const handleSkillBtnStart = (e: React.TouchEvent) => {
+    clampTouch(e);
+    const t = e.changedTouches[0];
+    if (!t) return;
+    skillBtnTouchId.current = t.identifier;
+    setSkillBtnPressed(true);
+    engineRef.current?.setTouchSkill(true);
+  };
+
+  const handleSkillBtnEnd = (e: React.TouchEvent) => {
+    clampTouch(e);
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === skillBtnTouchId.current) {
+        skillBtnTouchId.current = null;
+        setSkillBtnPressed(false);
+        engineRef.current?.setTouchSkill(false);
+      }
+    }
+  };
 
   return (
     <div
-      className="game-touch-surface absolute inset-x-0 bottom-0 pointer-events-none flex items-end justify-between px-3 sm:px-5 pb-[max(0.65rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 pointer-events-none z-20 game-surface select-none"
       onContextMenu={(e) => e.preventDefault()}
+      style={{
+        paddingBottom: 'env(safe-area-inset-bottom)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+      }}
     >
-      {/* LEFT: Compact Utility Pills + Brawl Stars Floating Movement Stick */}
-      <div className="pointer-events-auto flex flex-col items-start gap-1.5">
-        <div className="flex items-center gap-1.5 pl-1">
-          <button type="button" className={utilBtnCls('LIMP')} {...makeHoldHandlers('limp', 'LIMP')} aria-label="脱力">
-            <Wind size={13} />
-            <span>脱力</span>
-          </button>
-
-          <button
-            type="button"
-            className={`relative ${utilBtnCls('FLIP', polarity === 'BLACK')}`}
-            {...makePulseHandlers('polarityFlip', 'FLIP')}
-            aria-label="白黒反転"
-          >
-            <RefreshCw size={12} />
-            <span>{polarity === 'BLACK' ? '黒' : '白'}</span>
-            {polarityCd > 0.05 && (
-              <span className="absolute inset-0 rounded-full bg-[#111113]/80 text-[#F5F4EE] font-mono-num text-[11px] flex items-center justify-center">
-                {polarityCd.toFixed(1)}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`game-touch-surface h-11 min-w-[54px] px-2.5 rounded-full border-2 border-[#111113] font-display text-[10px] leading-none flex items-center justify-center gap-1 select-none shadow-[2px_2px_0_#111113] transition-all ${
-              pressed.PICK
-                ? 'bg-[#D92638] text-white translate-y-[1px] shadow-none'
-                : pickupNearby
-                  ? 'bg-[#F59E0B] text-[#111113] scale-105'
-                  : hasWeapon
-                    ? 'bg-[#F5F4EE]/88 text-[#111113]'
-                    : 'bg-[#F5F4EE]/50 text-[#52525B] opacity-55'
-            }`}
-            {...makePulseHandlers('interact', 'PICK')}
-            aria-label={pickupNearby ? '武器を拾う' : hasWeapon ? '武器を投げる' : '拾う・投げる'}
-          >
-            <Package size={13} />
-            <span>{pickupNearby ? '拾う' : hasWeapon ? '投げる' : '拾/投'}</span>
-          </button>
-
-          {isSuction && (
+      {/* 操縦モード専用 iPad コントロール */}
+      {isPiloting ? (
+        <>
+          <div className="pointer-events-auto fixed left-6 bottom-8 flex flex-col items-center gap-2 game-surface">
             <button
               type="button"
-              className={`game-touch-surface h-11 min-w-[54px] px-2.5 rounded-full border-2 border-[#111113] font-display text-[10px] leading-none flex items-center justify-center gap-1 select-none shadow-[2px_2px_0_#111113] transition-colors ${
-                pressed.MODE
-                  ? 'bg-[#111113] text-[#F5F4EE] translate-y-[1px] shadow-none'
-                  : hasColor
-                    ? 'bg-[#06B6D4] text-white'
-                    : 'bg-[#F5F4EE]/92 text-[#111113]'
-              }`}
-              {...makePulseHandlers('modeSwitch', 'MODE')}
-              aria-label="吸着モード切替"
+              className="h-16 w-20 rounded-xl border border-amber-300/80 bg-amber-500/80 text-xs font-black text-slate-950 shadow-lg active:scale-95"
+              onTouchStart={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotThrust(1);
+              }}
+              onTouchEnd={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotThrust(0);
+              }}
+              onTouchCancel={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotThrust(0);
+              }}
             >
-              <span>{suctionMode === 'PRECISE' ? 'PRE' : 'AVG'}</span>
+              前進 ▲
             </button>
-          )}
-        </div>
-
-        {/* Floating Movement Pad — touch anywhere inside to anchor stick under thumb */}
-        <div
-          ref={moveZoneRef}
-          onPointerDown={handleMoveDown}
-          onPointerMove={(e) => {
-            if (movePtr.current === e.pointerId) updateMove(e.clientX, e.clientY);
-          }}
-          onPointerUp={(e) => {
-            if (movePtr.current === e.pointerId) releaseMove();
-          }}
-          onPointerCancel={releaseMove}
-          onLostPointerCapture={releaseMove}
-          className="game-touch-surface relative w-36 h-36 sm:w-44 sm:h-44 rounded-3xl"
-          aria-label="移動スティック（上でジャンプ）"
-        >
-          <div
-            ref={moveRingRef}
-            style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' }}
-            className={`pointer-events-none absolute w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-[#111113] flex items-center justify-center transition-opacity ${
-              moveEngaged ? 'bg-[#F5F4EE]/70 opacity-100' : 'bg-[#F5F4EE]/42 opacity-80'
-            }`}
-          >
-            {/* Subtle upward jump chevron */}
-            <ArrowUp
-              size={14}
-              className={`absolute top-1.5 transition-colors ${
-                moveJumpLit ? 'text-[#D92638]' : 'text-[#111113]/35'
-              }`}
-            />
-            <div className="w-1 h-4 bg-[#111113]/15 absolute left-3 rounded-full" />
-            <div className="w-1 h-4 bg-[#111113]/15 absolute right-3 rounded-full" />
-            <div
-              ref={moveKnobRef}
-              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-[#F5F4EE] shadow-[0_2px_0_rgba(17,17,19,0.45)] flex items-center justify-center ${
-                moveJumpLit ? 'bg-[#D92638]' : 'bg-[#111113]/92'
-              }`}
-            >
-              <div className="w-4 h-4 rounded-full border border-[#F5F4EE]/40" />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="h-16 w-20 rounded-xl border border-cyan-300/70 bg-slate-900/85 text-xs font-bold text-cyan-200 active:scale-95"
+                onTouchStart={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.setTouchPilotTurn(-1);
+                }}
+                onTouchEnd={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.setTouchPilotTurn(0);
+                }}
+                onTouchCancel={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.setTouchPilotTurn(0);
+                }}
+              >
+                ◀ 左旋回
+              </button>
+              <button
+                type="button"
+                className="h-16 w-20 rounded-xl border border-cyan-300/70 bg-slate-900/85 text-xs font-bold text-cyan-200 active:scale-95"
+                onTouchStart={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.setTouchPilotTurn(1);
+                }}
+                onTouchEnd={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.setTouchPilotTurn(0);
+                }}
+                onTouchCancel={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.setTouchPilotTurn(0);
+                }}
+              >
+                右旋回 ▶
+              </button>
             </div>
+            <button
+              type="button"
+              className="h-16 w-20 rounded-xl border border-slate-500/80 bg-slate-900/85 text-xs font-bold text-slate-200 active:scale-95"
+              onTouchStart={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotThrust(-1);
+              }}
+              onTouchEnd={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotThrust(0);
+              }}
+              onTouchCancel={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotThrust(0);
+              }}
+            >
+              逆噴射 ▼
+            </button>
           </div>
-        </div>
-      </div>
 
-      {/* RIGHT: Spacious Brawl Stars Thumb-Arc Controls (ATK / SKILL / GRAB / JUMP) */}
-      <div className="pointer-events-auto relative w-[206px] h-[196px] sm:w-[238px] sm:h-[222px]">
-        {/* JUMP button — upper right above ATK with clear gap */}
-        <button
-          type="button"
-          {...makeHoldHandlers('jump', 'JUMP')}
-          aria-label="ジャンプ"
-          className={`game-touch-surface absolute right-1 top-0 w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full border-[2.5px] border-[#111113] flex flex-col items-center justify-center shadow-[3px_3px_0_#111113] select-none transition-colors ${
-            pressed.JUMP
-              ? 'bg-[#111113] text-[#F5F4EE] translate-y-[1px] shadow-none'
-              : 'bg-[#F5F4EE]/92 text-[#111113]'
-          }`}
-        >
-          <ArrowUp size={20} strokeWidth={2.8} />
-          <span className="font-display text-[9px] leading-none mt-0.5">JUMP</span>
-        </button>
+          <div className="pointer-events-auto fixed right-6 bottom-10 flex flex-col items-end gap-3 game-surface">
+            <button
+              type="button"
+              className="h-16 w-28 rounded-xl border border-rose-300/80 bg-rose-500/80 text-xs font-black text-white shadow-lg active:scale-95"
+              onTouchStart={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotBrake(true);
+              }}
+              onTouchEnd={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotBrake(false);
+              }}
+              onTouchCancel={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchPilotBrake(false);
+              }}
+            >
+              緊急減速
+            </button>
+            <button
+              type="button"
+              className="h-14 w-28 rounded-xl border border-amber-300/80 bg-amber-400/90 text-xs font-black text-slate-950 shadow-lg active:scale-95"
+              onTouchStart={(e) => {
+                clampTouch(e);
+                engineRef.current?.triggerPilotToggle();
+              }}
+              onTouchEnd={clampTouch}
+              onTouchCancel={clampTouch}
+            >
+              操縦終了
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+      {/* 左エリア：どこを触れても即追従する移動スティック */}
+      <div
+        ref={moveZoneRef}
+        className="pointer-events-auto absolute left-0 bottom-0 w-[44%] h-[58%] md:w-[38%] md:h-[62%] game-surface"
+        onTouchStart={handleMoveStart}
+        onTouchMove={handleMoveMove}
+        onTouchEnd={handleMoveEnd}
+        onTouchCancel={handleMoveEnd}
+      >
+        {/* 未タッチ時のガイドリング */}
+        {!moveStick.active && (
+          <div className="absolute bottom-7 left-7 md:bottom-11 md:left-11 w-32 h-32 md:w-40 md:h-40 rounded-full bg-slate-900/35 border border-sky-300/30 flex items-center justify-center pointer-events-none">
+            <div className="w-14 h-14 md:w-16 md:h-16 rounded-full bg-sky-400/40 border-2 border-sky-200/60" />
+            <span className="absolute -bottom-5 text-[10px] md:text-[11px] font-bold tracking-wider text-sky-200/65">
+              移動
+            </span>
+          </div>
+        )}
 
-        {/* SKILL (Super) aim-and-release joystick — upper left of ATK */}
-        <div
-          {...skillHandlers}
-          role="button"
-          aria-label="武器スキル（タップで自動照準・ドラッグで照準）"
-          className={`game-touch-surface absolute left-3 top-2 sm:left-4 sm:top-3 w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-full border-[2.5px] border-[#111113] flex items-center justify-center shadow-[3px_3px_0_#111113] select-none transition-transform ${
-            skillUi === 'CANCEL'
-              ? 'bg-[#B91C1C]/90'
-              : abilityReady
-                ? hasColor
-                  ? 'bg-[#F59E0B] ring-2 ring-[#F5F4EE]'
-                  : 'bg-[#111113]/92 ring-2 ring-[#F5F4EE]'
-                : 'bg-[#F5F4EE]/70 opacity-80'
-          }`}
-        >
-          {/* SVG cooldown ring */}
-          <svg className="pointer-events-none absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 68 68">
-            <circle cx="34" cy="34" r="30" fill="none" stroke="rgba(17,17,19,0.16)" strokeWidth="4" />
-            <circle
-              cx="34"
-              cy="34"
-              r="30"
-              fill="none"
-              stroke={abilityReady ? '#F5F4EE' : '#111113'}
-              strokeWidth="4"
-              strokeDasharray={cdCircumference}
-              strokeDashoffset={cdDashOffset}
-              strokeLinecap="round"
+        {/* アクティブ時のフローティングスティック */}
+        {moveStick.active && (
+          <div
+            className="absolute w-36 h-36 md:w-44 md:h-44 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-950/45 border-2 border-sky-300/55 shadow-[0_0_24px_rgba(56,189,248,0.22)] flex items-center justify-center pointer-events-none"
+            style={{ left: moveStick.originX, top: moveStick.originY }}
+          >
+            <div
+              className="w-16 h-16 md:w-[72px] md:h-[72px] rounded-full bg-sky-400/80 border-2 border-white/90 shadow-lg"
+              style={{ transform: `translate(${moveStick.knobX}px, ${moveStick.knobY}px)` }}
             />
-          </svg>
+          </div>
+        )}
+      </div>
 
+      {/* 右エリア：照準＆オート射撃のフローティングスティック */}
+      <div
+        ref={aimZoneRef}
+        className="pointer-events-auto absolute right-0 bottom-0 w-[44%] h-[58%] md:w-[38%] md:h-[62%] game-surface"
+        onTouchStart={handleAimStart}
+        onTouchMove={handleAimMove}
+        onTouchEnd={handleAimEnd}
+        onTouchCancel={handleAimEnd}
+      >
+        {!aimStick.active && (
+          <div className="absolute bottom-7 right-7 md:bottom-11 md:right-11 w-32 h-32 md:w-40 md:h-40 rounded-full bg-slate-900/35 border border-amber-300/30 flex items-center justify-center pointer-events-none">
+            <div className="w-14 h-14 md:w-16 md:h-16 rounded-full bg-amber-400/40 border-2 border-amber-200/60" />
+            <span className="absolute -bottom-5 text-[10px] md:text-[11px] font-bold tracking-wider text-amber-200/65">
+              照準・射撃
+            </span>
+          </div>
+        )}
+
+        {aimStick.active && (
           <div
-            ref={skillKnobRef}
-            className={`pointer-events-none w-12 h-12 sm:w-14 sm:h-14 rounded-full border-2 border-[#111113] flex flex-col items-center justify-center ${
-              skillUi === 'CANCEL'
-                ? 'bg-[#B91C1C] text-white'
-                : skillUi === 'AIM' || skillUi === 'AUTO'
-                  ? 'bg-[#F5F4EE] text-[#111113] scale-105'
-                  : abilityReady
-                    ? 'bg-[#F5F4EE] text-[#111113]'
-                    : 'bg-[#E5E4DC] text-[#52525B]'
+            className={`absolute w-36 h-36 md:w-44 md:h-44 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 flex items-center justify-center pointer-events-none transition-colors ${
+              aimStickFiringRef.current
+                ? 'bg-amber-950/35 border-amber-300/85 shadow-[0_0_28px_rgba(251,191,36,0.35)]'
+                : 'bg-slate-950/45 border-amber-300/50'
             }`}
+            style={{ left: aimStick.originX, top: aimStick.originY }}
           >
-            {skillUi === 'CANCEL' ? (
-              <X size={20} strokeWidth={3} />
-            ) : !abilityReady ? (
-              <span className="font-mono-num font-black text-sm leading-none">{abilityCd.toFixed(1)}</span>
-            ) : (
-              <WeaponIcon weaponId={activeWeaponId} size={28} colored={hasColor} />
+            {aimStick.magnitude > 0.16 && (
+              <div
+                className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                style={{ transform: `rotate(${aimStick.angle}rad)` }}
+              >
+                <div className="w-3 h-3 rounded-full bg-amber-200 shadow-[0_0_8px_#fde047] translate-x-[68px] md:translate-x-[82px]" />
+              </div>
+            )}
+            <div
+              className={`w-16 h-16 md:w-[72px] md:h-[72px] rounded-full border-2 border-white/90 shadow-lg ${
+                aimStickFiringRef.current ? 'bg-amber-400/95' : 'bg-amber-400/75'
+              }`}
+              style={{ transform: `translate(${aimStick.knobX}px, ${aimStick.knobY}px)` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* アクションボタン群：右親指で押しやすくスティックと干渉しない円弧配置 */}
+      <div className="pointer-events-none absolute right-5 bottom-[168px] md:right-8 md:bottom-[218px] flex flex-col items-end gap-3 game-surface">
+        {ragdolled && (
+          <div className="pointer-events-auto flex items-center gap-2.5">
+            <button
+              type="button"
+              className="h-12 rounded-xl border border-cyan-200 bg-cyan-500/85 px-4 text-xs font-bold text-slate-950 shadow-lg active:scale-95"
+              onTouchStart={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchSurfaceGrab(true);
+              }}
+              onTouchEnd={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchSurfaceGrab(false);
+              }}
+              onTouchCancel={(e) => {
+                clampTouch(e);
+                engineRef.current?.setTouchSurfaceGrab(false);
+              }}
+            >
+              つかむ
+            </button>
+            <button
+              type="button"
+              className="h-12 rounded-xl border border-amber-200 bg-amber-400/90 px-4 text-xs font-bold text-slate-950 shadow-lg active:scale-95"
+              onTouchStart={(e) => {
+                clampTouch(e);
+                engineRef.current?.triggerEmergencyThrust();
+              }}
+              onTouchEnd={clampTouch}
+              onTouchCancel={clampTouch}
+            >
+              緊急噴射
+            </button>
+          </div>
+        )}
+        {(canPilot || hasDeviceCapsule || devicesEnabled) && (
+          <div className="pointer-events-auto flex items-center gap-2">
+            {canPilot && (
+              <button
+                type="button"
+                className="h-12 rounded-xl border border-amber-200 bg-amber-400/90 px-3.5 text-xs font-black text-slate-950 shadow-lg active:scale-95"
+                onTouchStart={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.triggerPilotToggle();
+                }}
+                onTouchEnd={clampTouch}
+                onTouchCancel={clampTouch}
+              >
+                操縦開始
+              </button>
+            )}
+            {hasDeviceCapsule && (
+              <>
+                <button
+                  type="button"
+                  className="h-12 rounded-xl border border-cyan-200 bg-cyan-500/85 px-3.5 text-xs font-black text-slate-950 shadow-lg active:scale-95"
+                  onTouchStart={(e) => {
+                    clampTouch(e);
+                    engineRef.current?.triggerPlaceDevice();
+                  }}
+                  onTouchEnd={clampTouch}
+                  onTouchCancel={clampTouch}
+                >
+                  設備設置
+                </button>
+                <button
+                  type="button"
+                  className="h-12 rounded-xl border border-slate-400/80 bg-slate-900/85 px-3 text-xs font-bold text-slate-100 active:scale-95"
+                  onTouchStart={(e) => {
+                    clampTouch(e);
+                    engineRef.current?.triggerCycleDeviceSlot();
+                  }}
+                  onTouchEnd={clampTouch}
+                  onTouchCancel={clampTouch}
+                >
+                  枠切替
+                </button>
+              </>
+            )}
+            {devicesEnabled && (
+              <button
+                type="button"
+                className="h-12 rounded-xl border border-sky-300/70 bg-slate-900/80 px-3 text-xs font-bold text-sky-200 active:scale-95"
+                onTouchStart={(e) => {
+                  clampTouch(e);
+                  engineRef.current?.triggerToggleDeviceActive();
+                }}
+                onTouchEnd={clampTouch}
+                onTouchCancel={clampTouch}
+              >
+                稼働切替
+              </button>
             )}
           </div>
-          <span
-            className={`pointer-events-none absolute -bottom-1.5 px-1.5 py-0.5 text-[8px] font-display leading-none border border-[#111113] ${
-              isSuction && suctionCd > 0.01
-                ? 'bg-[#D92638] text-white'
-                : isSuction && suctionOn
-                  ? hasColor
-                    ? 'bg-[#06B6D4] text-white'
-                    : 'bg-[#111113] text-[#F5F4EE]'
-                  : abilityReady
-                    ? 'bg-[#111113] text-[#F5F4EE]'
-                    : 'bg-[#F5F4EE] text-[#52525B]'
+        )}
+        <div className="pointer-events-auto flex items-center gap-2.5 md:gap-3.5">
+          <button
+            type="button"
+            className={`w-[72px] h-14 md:w-20 md:h-16 rounded-xl text-[11px] md:text-xs font-bold border active:scale-95 transition-all ${
+              isOrbiting
+                ? 'bg-cyan-300 border-white text-slate-950 shadow-[0_0_20px_rgba(56,189,248,0.65)]'
+                : canOrbit
+                  ? 'bg-sky-500/80 border-cyan-100 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+                  : 'bg-slate-900/60 border-slate-600/60 text-slate-400'
             }`}
+            onTouchStart={(e) => {
+              clampTouch(e);
+              engineRef.current?.triggerOrbitToggle();
+            }}
+            onTouchEnd={clampTouch}
+            onTouchCancel={clampTouch}
           >
-            {isSuction
-              ? suctionCd > 0.01
-                ? `${suctionCd.toFixed(1)}s`
-                : suctionOn
-                  ? 'ON'
-                  : 'OFF'
-              : abilityReady
-                ? 'OK'
-                : 'SKILL'}
-          </span>
+            {isOrbiting ? 'RELEASE' : 'ORBIT'}
+          </button>
+          <button
+            type="button"
+            className={`w-[72px] h-14 md:w-20 md:h-16 rounded-xl text-xs md:text-sm font-bold border active:scale-95 transition-transform ${
+              adhesionOn
+                ? 'bg-sky-500/85 border-sky-200 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.35)]'
+                : 'bg-slate-900/75 border-slate-500/80 text-slate-100'
+            }`}
+            onTouchStart={(e) => {
+              clampTouch(e);
+              engineRef.current?.triggerToggleAdhesion();
+            }}
+            onTouchEnd={clampTouch}
+            onTouchCancel={clampTouch}
+          >
+            吸着
+          </button>
+          <button
+            type="button"
+            className="w-[72px] h-14 md:w-20 md:h-16 rounded-xl text-xs md:text-sm font-bold bg-slate-900/75 border border-slate-400/70 text-slate-100 active:scale-95 transition-transform disabled:opacity-40"
+            onTouchStart={(e) => {
+              clampTouch(e);
+              if (dashCooldown <= 0.05) engineRef.current?.triggerDash();
+            }}
+            onTouchEnd={clampTouch}
+            onTouchCancel={clampTouch}
+            disabled={dashCooldown > 0.05}
+          >
+            {dashCooldown > 0.05 ? `${dashCooldown.toFixed(1)}` : 'ダッシュ'}
+          </button>
+          <button
+            type="button"
+            className="w-[72px] h-14 md:w-20 md:h-16 rounded-xl text-xs md:text-sm font-bold bg-slate-900/75 border border-emerald-300/60 text-emerald-100 active:scale-95 transition-transform"
+            onTouchStart={(e) => {
+              clampTouch(e);
+              engineRef.current?.triggerJump();
+            }}
+            onTouchEnd={clampTouch}
+            onTouchCancel={clampTouch}
+          >
+            ジャンプ
+          </button>
         </div>
 
-        {/* Context-smart GRAB / THROW stick — lights up when enemy is in grab range */}
-        <div
-          {...grabHandlers}
-          role="button"
-          aria-label="つかみ・投げ（長押しでつかみ・ドラッグで投げ方向）"
-          className={`game-touch-surface absolute left-0 bottom-2 w-[60px] h-[60px] sm:w-[68px] sm:h-[68px] rounded-full border-[2.5px] border-[#111113] flex items-center justify-center shadow-[3px_3px_0_#111113] select-none transition-all ${
-            grabUi !== 'IDLE'
-              ? hasColor
-                ? 'bg-[#1D56B8] opacity-100 scale-105'
-                : 'bg-[#111113] opacity-100 scale-105'
-              : inGrabRange
-                ? hasColor
-                  ? 'bg-[#1D56B8]/92 opacity-100 ring-2 ring-[#F5F4EE] scale-105'
-                  : 'bg-[#111113]/92 opacity-100 ring-2 ring-[#F5F4EE] scale-105'
-                : 'bg-[#F5F4EE]/70 opacity-58'
-          }`}
-        >
-          <div
-            ref={grabKnobRef}
-            className={`pointer-events-none w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 border-[#111113] flex flex-col items-center justify-center ${
-              grabUi !== 'IDLE' || inGrabRange ? 'bg-[#F5F4EE] text-[#111113]' : 'bg-white text-[#52525B]'
+        <div className="pointer-events-auto flex items-center gap-2.5 md:gap-3.5">
+          <button
+            type="button"
+            className={`w-[78px] h-14 md:w-24 md:h-16 rounded-xl text-xs md:text-sm font-bold border transition-transform disabled:opacity-45 ${
+              canCancelSkill
+                ? 'bg-indigo-400/90 border-indigo-100 text-slate-950 shadow-[0_0_16px_rgba(129,140,248,0.5)]'
+                : skillBtnPressed
+                  ? 'scale-95 bg-amber-300 border-white text-slate-950'
+                  : 'bg-amber-500/85 border-amber-200 text-slate-950'
             }`}
+            onTouchStart={(e) => {
+              if (!canCancelSkill && skillCooldown > 0.05) {
+                clampTouch(e);
+                return;
+              }
+              handleSkillBtnStart(e);
+            }}
+            onTouchEnd={handleSkillBtnEnd}
+            onTouchCancel={handleSkillBtnEnd}
+            disabled={!canCancelSkill && skillCooldown > 0.05}
           >
-            <Hand size={17} strokeWidth={2.5} />
-            <span className="font-display text-[8px] leading-none mt-0.5">つかみ</span>
-          </div>
-        </div>
-
-        {/* ATK Primary Attack aim-and-release joystick — big anchor under right thumb */}
-        <div
-          {...atkHandlers}
-          role="button"
-          aria-label="攻撃（タップで自動照準・ドラッグで照準・離して攻撃）"
-          className={`game-touch-surface absolute right-0 bottom-0 w-[90px] h-[90px] sm:w-[100px] sm:h-[100px] rounded-full border-[3px] border-[#111113] flex items-center justify-center shadow-[4px_4px_0_#111113] select-none transition-all ${
-            atkUi === 'CANCEL'
-              ? 'bg-[#B91C1C]/90'
-              : atkUi === 'AIM' || atkUi === 'AUTO'
-                ? 'bg-[#D92638] scale-105'
-                : inAttackRange
-                  ? 'bg-[#D92638] ring-[3px] ring-[#F5F4EE]'
-                  : hasColor
-                    ? 'bg-[#D92638]/92'
-                    : 'bg-[#111113]/92'
-          }`}
-        >
-          <div className={`pointer-events-none absolute inset-1.5 rounded-full border border-dashed ${inAttackRange ? 'border-[#F5F4EE]/85' : 'border-[#F5F4EE]/45'}`} />
-          <div
-            ref={atkKnobRef}
-            className={`pointer-events-none w-14 h-14 sm:w-16 sm:h-16 rounded-full border-2 border-[#111113] flex flex-col items-center justify-center shadow-[0_2px_0_rgba(17,17,19,0.35)] ${
-              atkUi === 'CANCEL'
-                ? 'bg-[#B91C1C] text-white'
-                : atkUi === 'AIM' || atkUi === 'AUTO'
-                  ? 'bg-[#F5F4EE] text-[#111113] scale-105'
-                  : 'bg-[#F5F4EE] text-[#111113]'
+            {canCancelSkill ? '観測解除' : skillCooldown > 0.05 ? `${skillCooldown.toFixed(0)}秒` : 'スキル'}
+          </button>
+          <button
+            type="button"
+            className={`w-[78px] h-14 md:w-24 md:h-16 rounded-xl text-xs md:text-sm font-bold border transition-transform ${
+              fireBtnPressed
+                ? 'scale-95 bg-rose-400 border-white text-white'
+                : 'bg-rose-500/85 border-rose-200 text-white'
             }`}
+            onTouchStart={handleFireBtnStart}
+            onTouchEnd={handleFireBtnEnd}
+            onTouchCancel={handleFireBtnEnd}
           >
-            {atkUi === 'CANCEL' ? (
-              <>
-                <X size={22} strokeWidth={3} />
-                <span className="font-display text-[8px] leading-none">取消</span>
-              </>
-            ) : (
-              <>
-                <Swords size={22} strokeWidth={2.6} />
-                <span className="font-display text-[10px] leading-none mt-0.5">
-                  {inAttackRange ? 'HIT!' : 'ATK'}
-                </span>
-              </>
-            )}
-          </div>
+            攻撃
+          </button>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

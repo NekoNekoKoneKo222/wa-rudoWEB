@@ -133,7 +133,80 @@ export type SandboxTool =
   | 'duplicate'
   | 'freeze'
   | 'destroy'
-  | 'orbit';
+  | 'orbit'
+  | 'device_place'
+  | 'device_delete'
+  | 'device_rotate'
+  | 'device_duplicate'
+  | 'device_toggle';
+
+export type DeviceType =
+  | 'thruster'
+  | 'gyroscope'
+  | 'control_core'
+  | 'shield_generator'
+  | 'gravity_generator'
+  | 'tractor_beam'
+  | 'energy_core'
+  | 'repair_module';
+
+export type DeviceGravityMode = 'attract' | 'repel' | 'off';
+export type DeviceGyroMode = 'stabilize' | 'cw' | 'ccw' | 'stop';
+
+export interface AsteroidDevice {
+  id: string;
+  type: DeviceType;
+  asteroidId: string;
+  ownerId: string | null;
+  teamId?: string | null;
+  hp: number;
+  maxHp: number;
+  mass: number;
+  localX: number;
+  localY: number;
+  localAngle: number;
+  energyCost: number;
+  active: boolean;
+  cooldown: number;
+  fuel?: number;
+  maxFuel?: number;
+  burnTime?: number;
+  overheated?: boolean;
+  energy?: number;
+  maxEnergy?: number;
+  shield?: number;
+  maxShield?: number;
+  lastShieldHitAt?: number;
+  gravityMode?: DeviceGravityMode;
+  gyroMode?: DeviceGyroMode;
+  tractorTargetId?: string | null;
+  firing?: boolean;
+}
+
+export interface DeviceCapsuleState {
+  id: string;
+  type: DeviceType;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  angle: number;
+  ttl: number;
+}
+
+export interface CustomMapDevice {
+  id: string;
+  type: DeviceType;
+  asteroidId: string;
+  teamId?: string | null;
+  localX: number;
+  localY: number;
+  localAngle: number;
+  active?: boolean;
+  gravityMode?: DeviceGravityMode;
+  gyroMode?: DeviceGyroMode;
+}
 
 export type ScreenState =
   | 'TITLE'
@@ -359,6 +432,14 @@ export interface PlayerState {
   observationEmpowered?: boolean;
   orbitAngleAccum?: number;
   orbitLapsThisMatch?: number;
+  /** v1.4 Asteroid Engine: device inventory & piloting state */
+  deviceInventory?: DeviceType[];
+  selectedDeviceSlot?: number;
+  pilotingAsteroidId?: string | null;
+  pilotingCoreId?: string | null;
+  slingshotBoost?: number;
+  slingshotExitVx?: number;
+  slingshotExitVy?: number;
 }
 
 export type ProjectileKind =
@@ -515,6 +596,15 @@ export interface InputState {
   adhesionWanted?: boolean;
   emergencyThrust?: boolean;
   surfaceGrab?: boolean;
+  /** v1.4 Asteroid Engine pilot & device controls */
+  pilotToggle?: boolean;
+  pilotThrust?: number; // -1 (reverse) .. 1 (forward)
+  pilotTurn?: number; // -1 (CCW) .. 1 (CW)
+  pilotBrake?: boolean;
+  placeDevice?: boolean;
+  placeAngle?: number;
+  cycleDeviceSlot?: boolean;
+  toggleDeviceActive?: boolean;
 }
 
 export interface MatchConfig {
@@ -579,7 +669,14 @@ export interface SimEvent {
     | 'surface_grab'
     | 'wall_kick'
     | 'orbit_lap'
-    | 'observation_end';
+    | 'observation_end'
+    | 'device_placed'
+    | 'device_destroyed'
+    | 'device_pickup'
+    | 'shield_break'
+    | 'pilot_enter'
+    | 'pilot_exit'
+    | 'slingshot_boost';
   x: number;
   y: number;
   vx?: number;
@@ -629,6 +726,14 @@ export interface WorldState {
   streamMeteorTimer?: number;
   sandboxPaused?: boolean;
   sandboxTimeScale?: number;
+  /** v1.4 Asteroid Engine world state */
+  devices?: AsteroidDevice[];
+  deviceCapsules?: DeviceCapsuleState[];
+  deviceCapsuleTimer?: number;
+  devicesEnabled?: boolean;
+  sandboxInfiniteFuel?: boolean;
+  sandboxInfiniteEnergy?: boolean;
+  sandboxDeviceInvincible?: boolean;
 }
 
 export interface RoomMemberInfo {
@@ -693,6 +798,9 @@ export interface Keybinds {
   dash: string;
   jump: string;
   grab?: string;
+  pilot?: string;
+  placeDevice?: string;
+  toggleDevice?: string;
 }
 
 export interface GameSettings {
@@ -797,6 +905,7 @@ export interface CustomMapData {
   disastersEnabled: boolean;
   itemsEnabled: boolean;
   enabledDisasters: DisasterKind[];
+  devices?: CustomMapDevice[];
   updatedAt: number;
 }
 
@@ -836,6 +945,13 @@ export interface HudPlayerSnapshot {
   observationTimer?: number;
   observationEmpowered?: boolean;
   inShadow?: boolean;
+  /** v1.4 Asteroid Engine HUD state */
+  deviceInventory?: DeviceType[];
+  selectedDeviceSlot?: number;
+  pilotingAsteroidId?: string | null;
+  pilotingCoreId?: string | null;
+  canPilot?: boolean;
+  slingshotBoost?: number;
 }
 
 export interface HudSnapshot {
@@ -870,6 +986,31 @@ export interface HudSnapshot {
   boundsRadius?: number;
   sandboxPaused?: boolean;
   sandboxTimeScale?: number;
+  /** v1.4 Asteroid Engine pilot HUD summary */
+  devicesEnabled?: boolean;
+  deviceCount?: number;
+  pilotInfo?: {
+    asteroidId: string;
+    hp: number;
+    maxHp: number;
+    mass: number;
+    speed: number;
+    omega: number;
+    fuel: number;
+    maxFuel: number;
+    energy: number;
+    maxEnergy: number;
+    shield: number;
+    maxShield: number;
+    attachedDevices: number;
+    thrusterCount: number;
+    hasGyro: boolean;
+    thrustDirX: number;
+    thrustDirY: number;
+  } | null;
+  sandboxInfiniteFuel?: boolean;
+  sandboxInfiniteEnergy?: boolean;
+  sandboxDeviceInvincible?: boolean;
 }
 
 export const PLAYER_COLORS = [

@@ -103,7 +103,8 @@ export const CustomMapsModal: React.FC<CustomMapsModalProps> = ({
                       className="w-full max-w-xs rounded bg-transparent text-sm font-black text-white outline-none focus:bg-slate-800 focus:px-2"
                     />
                     <div className="text-[11px] text-slate-400">
-                      作成者: {m.author} ・ 天体 {m.asteroids.length}個 ・ 半径 {m.boundsRadius}
+                      作成者: {m.author} ・ 天体 {m.asteroids.length}個
+                      {m.devices && m.devices.length > 0 ? ` ・ 設備 ${m.devices.length}基` : ''} ・ 半径 {m.boundsRadius}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -171,7 +172,7 @@ export const CustomMapsModal: React.FC<CustomMapsModalProps> = ({
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               rows={4}
-              placeholder='{"id": "...", "name": "...", "asteroids": [...]}'
+              placeholder='{"id": "...", "name": "...", "asteroids": [...], "devices": [...]}'
               className="w-full rounded-xl bg-slate-900 p-2.5 font-mono text-[11px] text-slate-200 outline-none ring-1 ring-white/10 focus:ring-sky-400"
             />
             {feedback && (

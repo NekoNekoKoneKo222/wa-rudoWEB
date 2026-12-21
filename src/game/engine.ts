@@ -3,6 +3,16 @@ import { clearBotCache, computeCpuInput } from './ai';
 import { gameAudio } from './audio';
 import { DEFAULT_KEYBINDS } from './config';
 import { CUSTOM_MAP_LIMITS, validateCustomMap } from './customMaps';
+import {
+  buildPilotHudInfo,
+  canPlaceDevice,
+  createDevice,
+  DEVICE_LIMITS,
+  DEVICES_BY_TYPE,
+  findNearbyControlCore,
+  getDeviceWorldTransform,
+  snapWorldToAsteroidSurface,
+} from './devices';
 import { computePolygonInertia, createIrregularPolygon, splitAsteroidIntoFragments } from './geometry';
 import { makeAsteroid } from './maps';
 import { MATERIALS } from './materials';
@@ -22,11 +32,13 @@ import {
 } from './sim';
 import { getSessionToken } from './storage';
 import {
+  AsteroidDevice,
   AsteroidKind,
   AsteroidMaterial,
   AsteroidState,
   BestMomentClip,
   CustomMapData,
+  DeviceType,
   DisasterKind,
   GameSettings,
   HudSnapshot,
@@ -101,6 +113,11 @@ export class GameEngine {
   private pendingToggleAdhesion = false;
   private pendingOrbitToggle = false;
   private pendingEmergencyThrust = false;
+  private pendingPilotToggle = false;
+  private pendingPlaceDevice = false;
+  private pendingCycleDeviceSlot = false;
+  private pendingToggleDeviceActive = false;
+  private placeAngleOffset = 0;
   private inputSeq = 0;
   private fps = 60;
 
@@ -111,6 +128,9 @@ export class GameEngine {
   private touchFire = false;
   private touchSkill = false;
   private touchSurfaceGrab = false;
+  private touchPilotThrust = 0;
+  private touchPilotTurn = 0;
+  private touchPilotBrake = false;
 
   // Replay & v1.3 banners
   private replayRecorder = new ReplayRecorder();
@@ -120,6 +140,7 @@ export class GameEngine {
 
   // Sandbox state
   private sandboxTool: SandboxTool = 'select';
+  private sandboxDeviceType: DeviceType = 'thruster';
   private sandboxSelectedId: string | null = null;
   private sandboxDragging = false;
   private sandboxOrbitAnchorId: string | null = null;
@@ -184,6 +205,9 @@ export class GameEngine {
       this.touchAimAngle = null;
       this.touchFire = false;
       this.touchSkill = false;
+      this.touchPilotThrust = 0;
+      this.touchPilotTurn = 0;
+      this.touchPilotBrake = false;
     }
     gameAudio.applySettings(settings);
     this.replayRecorder.setEnabled(settings.replayEnabled !== false);
@@ -344,6 +368,35 @@ export class GameEngine {
 
   public getSandboxTool(): SandboxTool {
     return this.sandboxTool;
+  }
+
+  public setSandboxDeviceType(type: DeviceType) {
+    this.sandboxDeviceType = type;
+  }
+
+  public sandboxSetDeviceFlags(patch: {
+    infiniteFuel?: boolean;
+    infiniteEnergy?: boolean;
+    deviceInvincible?: boolean;
+  }) {
+    if (!this.world?.config.sandbox) return;
+    if (patch.infiniteFuel !== undefined) this.world.sandboxInfiniteFuel = patch.infiniteFuel;
+    if (patch.infiniteEnergy !== undefined) this.world.sandboxInfiniteEnergy = patch.infiniteEnergy;
+    if (patch.deviceInvincible !== undefined) this.world.sandboxDeviceInvincible = patch.deviceInvincible;
+    this.emitHud();
+  }
+
+  public sandboxGiveDeviceCapsule(type?: DeviceType) {
+    if (!this.world?.config.sandbox) return;
+    const lp = this.world.players.find((p) => p.id === this.localId);
+    if (!lp) return;
+    if (!lp.deviceInventory) lp.deviceInventory = [];
+    if (lp.deviceInventory.length >= DEVICE_LIMITS.maxInventory) {
+      lp.deviceInventory.shift();
+    }
+    lp.deviceInventory.push(type ?? this.sandboxDeviceType);
+    lp.selectedDeviceSlot = lp.deviceInventory.length - 1;
+    this.emitHud();
   }
 
   public sandboxSetPaused(paused: boolean) {
@@ -686,6 +739,17 @@ export class GameEngine {
       disastersEnabled: this.world.config.disastersEnabled,
       itemsEnabled: this.world.config.itemsEnabled !== false,
       enabledDisasters: ['meteor_shower', 'solar_storm', 'zero_gravity', 'crystal_rain'],
+      devices: (this.world.devices ?? []).slice(0, DEVICE_LIMITS.maxTotalDevices).map((d) => ({
+        id: d.id,
+        type: d.type,
+        asteroidId: d.asteroidId,
+        localX: Math.round(d.localX * 10) / 10,
+        localY: Math.round(d.localY * 10) / 10,
+        localAngle: Math.round(d.localAngle * 1000) / 1000,
+        active: d.active,
+        gravityMode: d.gravityMode,
+        gyroMode: d.gyroMode,
+      })),
       updatedAt: Date.now(),
     };
     const res = validateCustomMap(raw);
@@ -882,11 +946,19 @@ export class GameEngine {
       next.dash ||
       next.toggleAdhesion ||
       next.orbitToggle ||
-      next.emergencyThrust
+      next.emergencyThrust ||
+      next.pilotToggle ||
+      next.placeDevice ||
+      next.cycleDeviceSlot ||
+      next.toggleDeviceActive
     ) {
       return true;
     }
     if (prev.fire !== next.fire || prev.surfaceGrab !== next.surfaceGrab) return true;
+    if (Boolean(prev.pilotBrake) !== Boolean(next.pilotBrake)) return true;
+    if (Math.abs((prev.pilotThrust ?? 0) - (next.pilotThrust ?? 0)) > 0.04) return true;
+    if (Math.abs((prev.pilotTurn ?? 0) - (next.pilotTurn ?? 0)) > 0.04) return true;
+    if (Math.abs((prev.placeAngle ?? 0) - (next.placeAngle ?? 0)) > 0.04) return true;
     if (Math.abs(prev.move - next.move) > 0.04) return true;
     if (Math.abs(prev.moveY - next.moveY) > 0.04) return true;
     const da = Math.atan2(Math.sin(next.aimAngle - prev.aimAngle), Math.cos(next.aimAngle - prev.aimAngle));
@@ -945,6 +1017,42 @@ export class GameEngine {
     this.touchSurfaceGrab = down;
   }
 
+  public triggerPilotToggle() {
+    gameAudio.unlock();
+    this.pendingPilotToggle = true;
+  }
+
+  public setTouchPilotThrust(v: number) {
+    this.touchPilotThrust = Math.max(-1, Math.min(1, v));
+  }
+
+  public setTouchPilotTurn(v: number) {
+    this.touchPilotTurn = Math.max(-1, Math.min(1, v));
+  }
+
+  public setTouchPilotBrake(down: boolean) {
+    this.touchPilotBrake = down;
+  }
+
+  public triggerPlaceDevice() {
+    gameAudio.unlock();
+    this.pendingPlaceDevice = true;
+  }
+
+  public triggerCycleDeviceSlot() {
+    gameAudio.unlock();
+    this.pendingCycleDeviceSlot = true;
+  }
+
+  public triggerToggleDeviceActive() {
+    gameAudio.unlock();
+    this.pendingToggleDeviceActive = true;
+  }
+
+  public rotatePlaceAngle(deltaRad: number) {
+    this.placeAngleOffset += deltaRad;
+  }
+
   private onKeyDown(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -956,16 +1064,35 @@ export class GameEngine {
     this.keys.add(e.code);
 
     const binds = this.settings.keybinds ?? DEFAULT_KEYBINDS;
-    if (e.code === binds.jump || e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
-      this.pendingJump = true;
-      this.pendingEmergencyThrust = true;
-    } else if (e.code === binds.dash) {
-      this.pendingDash = true;
-      this.pendingEmergencyThrust = true;
-    } else if (e.code === binds.adhesion) {
-      this.pendingToggleAdhesion = true;
-    } else if (e.code === binds.orbit) {
-      this.pendingOrbitToggle = true;
+    const lp = this.world?.players.find((p) => p.id === this.localId);
+    const isPiloting = Boolean(lp?.pilotingAsteroidId);
+
+    if (e.code === (binds.pilot ?? 'KeyG')) {
+      this.pendingPilotToggle = true;
+    } else if (e.code === (binds.placeDevice ?? 'KeyB')) {
+      this.pendingPlaceDevice = true;
+    } else if (e.code === (binds.toggleDevice ?? 'KeyT')) {
+      this.pendingToggleDeviceActive = true;
+    } else if (e.code === 'KeyV') {
+      this.pendingCycleDeviceSlot = true;
+    } else if (e.code === 'BracketLeft') {
+      this.placeAngleOffset -= Math.PI / 12;
+    } else if (e.code === 'BracketRight') {
+      this.placeAngleOffset += Math.PI / 12;
+    }
+
+    if (!isPiloting) {
+      if (e.code === binds.jump || e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') {
+        this.pendingJump = true;
+        this.pendingEmergencyThrust = true;
+      } else if (e.code === binds.dash) {
+        this.pendingDash = true;
+        this.pendingEmergencyThrust = true;
+      } else if (e.code === binds.adhesion) {
+        this.pendingToggleAdhesion = true;
+      } else if (e.code === binds.orbit) {
+        this.pendingOrbitToggle = true;
+      }
     }
   }
 
@@ -1001,7 +1128,122 @@ export class GameEngine {
 
   private handleSandboxClick(wx: number, wy: number): boolean {
     if (!this.world?.config.sandbox) return false;
+
+    // Device tools operate directly on mounted devices or nearest asteroid surface
+    if (
+      this.sandboxTool === 'device_delete' ||
+      this.sandboxTool === 'device_rotate' ||
+      this.sandboxTool === 'device_duplicate' ||
+      this.sandboxTool === 'device_toggle'
+    ) {
+      const devs = this.world.devices ?? [];
+      let bestDev: AsteroidDevice | null = null;
+      let bestAst: AsteroidState | null = null;
+      let bestD = 38;
+      for (const d of devs) {
+        const a = this.world.asteroids.find((x) => x.id === d.asteroidId);
+        if (!a) continue;
+        const wt = getDeviceWorldTransform(a, d);
+        const dist = Math.hypot(wx - wt.x, wy - wt.y);
+        if (dist < bestD) {
+          bestD = dist;
+          bestDev = d;
+          bestAst = a;
+        }
+      }
+      if (!bestDev || !bestAst) return false;
+      if (this.sandboxTool === 'device_delete') {
+        this.world.devices = devs.filter((d) => d.id !== bestDev!.id);
+        this.emitHud();
+        return true;
+      }
+      if (this.sandboxTool === 'device_rotate') {
+        bestDev.localAngle += Math.PI / 6;
+        return true;
+      }
+      if (this.sandboxTool === 'device_toggle') {
+        if (bestDev.type === 'gravity_generator') {
+          const order = ['attract', 'repel', 'off'] as const;
+          const idx = order.indexOf(bestDev.gravityMode ?? 'attract');
+          bestDev.gravityMode = order[(idx + 1) % order.length];
+          bestDev.active = bestDev.gravityMode !== 'off';
+        } else if (bestDev.type === 'gyroscope') {
+          const order = ['stabilize', 'cw', 'ccw', 'stop'] as const;
+          const idx = order.indexOf(bestDev.gyroMode ?? 'stabilize');
+          bestDev.gyroMode = order[(idx + 1) % order.length];
+          bestDev.active = true;
+        } else {
+          bestDev.active = !bestDev.active;
+        }
+        return true;
+      }
+      if (this.sandboxTool === 'device_duplicate') {
+        const ang = bestDev.localAngle + 0.45;
+        const nx = Math.cos(ang) * Math.hypot(bestDev.localX, bestDev.localY);
+        const ny = Math.sin(ang) * Math.hypot(bestDev.localX, bestDev.localY);
+        const snap = snapWorldToAsteroidSurface(
+          bestAst,
+          bestAst.x + Math.cos(bestAst.angle) * nx - Math.sin(bestAst.angle) * ny,
+          bestAst.y + Math.sin(bestAst.angle) * nx + Math.cos(bestAst.angle) * ny
+        );
+        const check = canPlaceDevice(this.world, bestAst, bestDev.type, snap.localX, snap.localY);
+        if (check.ok) {
+          devs.push(
+            createDevice(
+              `dev_${this.world.nextEntityId++}`,
+              bestDev.type,
+              bestAst.id,
+              snap.localX,
+              snap.localY,
+              snap.localAngle,
+              this.localId
+            )
+          );
+          this.handleEvents([
+            {
+              type: 'device_placed',
+              x: snap.worldX,
+              y: snap.worldY,
+              playerId: this.localId,
+              color: DEVICES_BY_TYPE[bestDev.type].color,
+            },
+          ]);
+        }
+        return true;
+      }
+    }
+
     const hit = this.world.asteroids.find((a) => Math.hypot(wx - a.x, wy - a.y) <= a.radius + 10);
+
+    if (this.sandboxTool === 'device_place') {
+      if (!hit) return false;
+      const snap = snapWorldToAsteroidSurface(hit, wx, wy);
+      const check = canPlaceDevice(this.world, hit, this.sandboxDeviceType, snap.localX, snap.localY);
+      if (!check.ok) return true;
+      if (!this.world.devices) this.world.devices = [];
+      this.world.devices.push(
+        createDevice(
+          `dev_${this.world.nextEntityId++}`,
+          this.sandboxDeviceType,
+          hit.id,
+          snap.localX,
+          snap.localY,
+          snap.localAngle + this.placeAngleOffset,
+          this.localId
+        )
+      );
+      this.handleEvents([
+        {
+          type: 'device_placed',
+          x: snap.worldX,
+          y: snap.worldY,
+          playerId: this.localId,
+          color: DEVICES_BY_TYPE[this.sandboxDeviceType].color,
+        },
+      ]);
+      this.emitHud();
+      return true;
+    }
 
     if (this.sandboxTool === 'select') {
       this.sandboxSelectedId = hit?.id ?? null;
@@ -1137,19 +1379,40 @@ export class GameEngine {
       inp.aimDist = Math.min(540, Math.hypot(mw.x - lp.x, mw.y - lp.y));
     }
 
+    const isPiloting = Boolean(lp?.pilotingAsteroidId);
+    let pilotThrust = 0;
+    let pilotTurn = 0;
+    if (isPiloting) {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) pilotThrust += 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) pilotThrust -= 1;
+      if (Math.abs(this.touchPilotThrust) > 0.05) pilotThrust = this.touchPilotThrust;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) pilotTurn -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) pilotTurn += 1;
+      if (Math.abs(this.touchPilotTurn) > 0.05) pilotTurn = this.touchPilotTurn;
+    }
+
     const grabCode = this.settings.keybinds?.grab ?? DEFAULT_KEYBINDS.grab ?? 'KeyG';
-    inp.fire = this.mouseDownLeft || this.touchFire;
+    inp.fire = !isPiloting && (this.mouseDownLeft || this.touchFire);
     // Telescope uses edge-triggered skill so holding right-click/button never immediately toggles OFF
     inp.skill =
-      lp?.weaponId === 'telescope'
+      !isPiloting &&
+      (lp?.weaponId === 'telescope'
         ? this.pendingSkill
-        : this.mouseDownRight || this.touchSkill || this.pendingSkill;
-    inp.jump = this.pendingJump;
-    inp.dash = this.pendingDash;
-    inp.toggleAdhesion = this.pendingToggleAdhesion;
-    inp.orbitToggle = this.pendingOrbitToggle;
-    inp.emergencyThrust = this.pendingEmergencyThrust;
-    inp.surfaceGrab = this.keys.has(grabCode) || this.touchSurfaceGrab;
+        : this.mouseDownRight || this.touchSkill || this.pendingSkill);
+    inp.jump = !isPiloting && this.pendingJump;
+    inp.dash = !isPiloting && this.pendingDash;
+    inp.toggleAdhesion = !isPiloting && this.pendingToggleAdhesion;
+    inp.orbitToggle = !isPiloting && this.pendingOrbitToggle;
+    inp.emergencyThrust = !isPiloting && this.pendingEmergencyThrust;
+    inp.surfaceGrab = !isPiloting && (this.keys.has(grabCode) || this.touchSurfaceGrab);
+    inp.pilotToggle = this.pendingPilotToggle;
+    inp.pilotThrust = isPiloting ? pilotThrust : 0;
+    inp.pilotTurn = isPiloting ? pilotTurn : 0;
+    inp.pilotBrake = isPiloting && (this.keys.has('Space') || this.touchPilotBrake);
+    inp.placeDevice = !isPiloting && this.pendingPlaceDevice;
+    inp.placeAngle = this.placeAngleOffset;
+    inp.cycleDeviceSlot = this.pendingCycleDeviceSlot;
+    inp.toggleDeviceActive = this.pendingToggleDeviceActive;
 
     this.pendingJump = false;
     this.pendingDash = false;
@@ -1157,6 +1420,10 @@ export class GameEngine {
     this.pendingToggleAdhesion = false;
     this.pendingOrbitToggle = false;
     this.pendingEmergencyThrust = false;
+    this.pendingPilotToggle = false;
+    this.pendingPlaceDevice = false;
+    this.pendingCycleDeviceSlot = false;
+    this.pendingToggleDeviceActive = false;
 
     return inp;
   }
@@ -1470,6 +1737,14 @@ export class GameEngine {
           observationTimer: p.observationTimer ?? 0,
           observationEmpowered: Boolean(p.observationEmpowered),
           inShadow: Boolean(p.inShadow),
+          deviceInventory: p.deviceInventory ? [...p.deviceInventory] : [],
+          selectedDeviceSlot: p.selectedDeviceSlot ?? 0,
+          pilotingAsteroidId: p.pilotingAsteroidId ?? null,
+          pilotingCoreId: p.pilotingCoreId ?? null,
+          canPilot: Boolean(
+            this.world!.devicesEnabled && p.ragdollTimer <= 0 && findNearbyControlCore(this.world!, p)
+          ),
+          slingshotBoost: p.slingshotBoost ?? 0,
         };
       }),
       disasterWarning: this.world.disaster.warning,
@@ -1496,6 +1771,12 @@ export class GameEngine {
       boundsRadius: Math.round(this.world.boundsRadius),
       sandboxPaused: Boolean(this.world.sandboxPaused),
       sandboxTimeScale: this.world.sandboxTimeScale ?? 1,
+      devicesEnabled: Boolean(this.world.devicesEnabled),
+      deviceCount: this.world.devices?.length ?? 0,
+      pilotInfo: lp ? buildPilotHudInfo(this.world, lp) : null,
+      sandboxInfiniteFuel: Boolean(this.world.sandboxInfiniteFuel),
+      sandboxInfiniteEnergy: Boolean(this.world.sandboxInfiniteEnergy),
+      sandboxDeviceInvincible: Boolean(this.world.sandboxDeviceInvincible),
     });
   }
 

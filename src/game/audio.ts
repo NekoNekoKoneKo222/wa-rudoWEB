@@ -1,327 +1,330 @@
-import type { SoundName } from '../shared/types.ts';
-import type { UserSettings } from './storage.ts';
+import { GameSettings, SimEvent, WeaponId } from './types';
 
-// Pentatonic / Dorian ink-jazz groove notes in Hz
-const BASS_SEQ = [110, 0, 110, 0, 130.81, 0, 146.83, 130.81, 98, 0, 98, 0, 123.47, 0, 130.81, 0];
-const PLUCK_SEQ = [440, 0, 0, 523.25, 0, 0, 659.25, 0, 587.33, 0, 0, 523.25, 0, 440, 0, 392];
-const LEAD_SEQ = [880, 783.99, 659.25, 0, 783.99, 0, 1046.5, 987.77, 880, 0, 659.25, 783.99, 587.33, 0, 659.25, 0];
-const CHORD_ROOTS = [220, 261.63, 196, 246.94];
-const ARP_SEQ = [440, 523.25, 659.25, 880, 523.25, 659.25, 783.99, 1046.5];
-
-export class SoundEngine {
+class GameAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private seGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
-  private sfxGain: GainNode | null = null;
-  private layerGains: GainNode[] = [];
-  private noiseBuffer: AudioBuffer | null = null;
-  private seqTimer: number | null = null;
-  private stepIdx = 0;
-  private bgmPlaying = false;
-  private colorLevel = 0;
-  private overcolor = false;
-  private bgmVol = 0.45;
-  private sfxVol = 0.72;
-  private muted = false;
-  private lastSoundAt = new Map<string, number>();
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
+  private unlocked = false;
+  private settings: { master: number; se: number; bgm: number } = {
+    master: 0.65,
+    se: 0.85,
+    bgm: 0.35,
+  };
 
-  public unlock(): void {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+  public applySettings(s: GameSettings) {
+    this.settings = {
+      master: s.masterVolume,
+      se: s.seVolume,
+      bgm: s.bgmVolume,
+    };
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(s.masterVolume, this.ctx.currentTime, 0.04);
+    }
+    if (this.seGain && this.ctx) {
+      this.seGain.gain.setTargetAtTime(s.seVolume, this.ctx.currentTime, 0.04);
+    }
+    if (this.bgmGain && this.ctx) {
+      this.bgmGain.gain.setTargetAtTime(s.bgmVolume * 0.28, this.ctx.currentTime, 0.06);
+    }
+  }
+
+  public unlock() {
+    if (typeof window === 'undefined') return;
+    if (!this.ctx) {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.masterGain = this.ctx.createGain();
+      this.seGain = this.ctx.createGain();
+      this.bgmGain = this.ctx.createGain();
+
+      this.masterGain.gain.value = this.settings.master;
+      this.seGain.gain.value = this.settings.se;
+      this.bgmGain.gain.value = this.settings.bgm * 0.28;
+
+      this.seGain.connect(this.masterGain);
+      this.bgmGain.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.unlocked) {
+      this.unlocked = true;
+      this.startBgmLoop();
+    }
+  }
+
+  private startBgmLoop() {
+    if (this.bgmTimer !== null || !this.ctx || !this.bgmGain) return;
+    // Ambient rhythmic cosmic bass/pad progression
+    const bassNotes = [55, 55, 65.41, 49, 55, 73.42, 65.41, 49];
+    const arpNotes = [220, 261.63, 329.63, 392, 329.63, 293.66, 261.63, 196];
+    this.bgmTimer = window.setInterval(() => {
+      if (!this.ctx || !this.bgmGain || this.ctx.state !== 'running') return;
+      if (this.settings.master < 0.01 || this.settings.bgm < 0.01) return;
+      const now = this.ctx.currentTime;
+      const bassFreq = bassNotes[this.bgmStep % bassNotes.length];
+      const arpFreq = arpNotes[(this.bgmStep * 2) % arpNotes.length];
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(bassFreq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+      osc.connect(gain);
+      gain.connect(this.bgmGain);
+      osc.start(now);
+      osc.stop(now + 0.46);
+
+      if (this.bgmStep % 2 === 0) {
+        const arp = this.ctx.createOscillator();
+        const ag = this.ctx.createGain();
+        arp.type = 'sine';
+        arp.frequency.setValueAtTime(arpFreq, now);
+        ag.gain.setValueAtTime(0.001, now);
+        ag.gain.linearRampToValueAtTime(0.09, now + 0.02);
+        ag.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        arp.connect(ag);
+        ag.connect(this.bgmGain);
+        arp.start(now);
+        arp.stop(now + 0.3);
       }
-      return;
+
+      this.bgmStep += 1;
+    }, 480);
+  }
+
+  public dispose() {
+    if (this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
     }
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    this.ctx = ctx;
-
-    const master = ctx.createGain();
-    const bgm = ctx.createGain();
-    const sfx = ctx.createGain();
-    bgm.connect(master);
-    sfx.connect(master);
-    master.connect(ctx.destination);
-
-    this.masterGain = master;
-    this.bgmGain = bgm;
-    this.sfxGain = sfx;
-
-    // 6 dynamic BGM layer buses (0%, 25%, 50%, 75%, 100%, OVERCOLOR)
-    this.layerGains = [];
-    for (let i = 0; i < 6; i += 1) {
-      const g = ctx.createGain();
-      g.gain.value = i === 0 ? 0.55 : 0;
-      g.connect(bgm);
-      this.layerGains.push(g);
-    }
-
-    // Short reusable noise buffer for percussion, wind, and ink splashes
-    const sampleRate = ctx.sampleRate;
-    const buf = ctx.createBuffer(1, sampleRate, sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < sampleRate; i += 1) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    this.noiseBuffer = buf;
-
-    this.syncVolumes();
-    if (this.bgmPlaying) {
-      this.startSequencer();
+    if (this.ctx) {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
     }
   }
 
-  public applySettings(settings: UserSettings): void {
-    this.bgmVol = settings.bgmVolume;
-    this.sfxVol = settings.sfxVolume;
-    this.muted = settings.muted;
-    this.syncVolumes();
-  }
-
-  private syncVolumes(): void {
-    if (!this.ctx || !this.masterGain || !this.bgmGain || !this.sfxGain) return;
-    const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.04);
-    this.bgmGain.gain.setTargetAtTime(this.bgmVol * 0.42, now, 0.08);
-    this.sfxGain.gain.setTargetAtTime(this.sfxVol * 0.6, now, 0.04);
-    this.syncLayers();
-  }
-
-  public setColorState(level: number, overcolor: boolean): void {
-    this.colorLevel = level;
-    this.overcolor = overcolor;
-    this.syncLayers();
-  }
-
-  private syncLayers(): void {
-    if (!this.ctx || this.layerGains.length < 6) return;
-    const now = this.ctx.currentTime;
-    const c = this.colorLevel;
-    const targets = [
-      0.55, // L0: Minimal mono pluck (0%+)
-      c >= 22 ? Math.min(1, (c - 22) / 14) * 0.6 : 0, // L1: Bass (25%+)
-      c >= 46 ? Math.min(1, (c - 46) / 14) * 0.58 : 0, // L2: Drums (50%+)
-      c >= 72 ? Math.min(1, (c - 72) / 14) * 0.46 : 0, // L3: Chords + hats (75%+)
-      c >= 96 ? 0.52 : 0, // L4: Full lead melody (100%+)
-      this.overcolor ? 0.55 : 0, // L5: OVERCOLOR urgent arp
-    ];
-    for (let i = 0; i < 6; i += 1) {
-      this.layerGains[i].gain.setTargetAtTime(targets[i], now, 0.35);
-    }
-  }
-
-  public startBgm(): void {
-    this.bgmPlaying = true;
-    if (this.ctx) this.startSequencer();
-  }
-
-  public stopBgm(): void {
-    this.bgmPlaying = false;
-    if (this.seqTimer !== null) {
-      window.clearInterval(this.seqTimer);
-      this.seqTimer = null;
-    }
-  }
-
-  private startSequencer(): void {
-    if (this.seqTimer !== null) return;
-    // 122 BPM 16th notes (~123ms)
-    this.seqTimer = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running' || !this.bgmPlaying || this.muted) return;
-      if (document.hidden) return;
-      this.playBgmStep(this.stepIdx);
-      this.stepIdx = (this.stepIdx + 1) % 16;
-    }, 124);
-  }
-
-  private playTone(
-    dest: AudioNode,
-    type: OscillatorType,
+  private tone(
     freq: number,
     endFreq: number,
-    dur: number,
-    gainPeak: number,
-    delay = 0,
-  ): void {
-    if (!this.ctx) return;
+    duration: number,
+    type: OscillatorType,
+    volume = 0.25,
+    delay = 0
+  ) {
+    if (!this.ctx || !this.seGain || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.setValueAtTime(Math.max(25, freq), t);
     if (endFreq !== freq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(25, endFreq), t + duration);
     }
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(gainPeak, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(volume, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + duration);
     osc.connect(g);
-    g.connect(dest);
+    g.connect(this.seGain);
     osc.start(t);
-    osc.stop(t + dur + 0.02);
+    osc.stop(t + duration + 0.02);
   }
 
-  private playNoise(dest: AudioNode, dur: number, filterFreq: number, q: number, gainPeak: number): void {
-    if (!this.ctx || !this.noiseBuffer) return;
-    const t = this.ctx.currentTime;
+  private noise(duration: number, volume = 0.18, filterFreq = 900) {
+    if (!this.ctx || !this.seGain || this.ctx.state !== 'running') return;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(filterFreq, t);
-    filter.Q.setValueAtTime(q, t);
+    src.buffer = buf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = filterFreq;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(gainPeak, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(dest);
-    src.start(t);
-    src.stop(t + dur + 0.02);
+    g.gain.value = volume;
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(this.seGain);
+    src.start();
   }
 
-  private playBgmStep(step: number): void {
-    // L0: Sparse mono kalimba pluck + soft metronome tick
-    const pNote = PLUCK_SEQ[step];
-    if (pNote > 0) {
-      this.playTone(this.layerGains[0], 'triangle', pNote, pNote, 0.22, 0.22);
-    }
-    if (step % 4 === 0) {
-      this.playNoise(this.layerGains[0], 0.03, 1800, 3, 0.08);
-    }
-
-    // L1: Bass
-    const bNote = BASS_SEQ[step];
-    if (bNote > 0 && this.colorLevel >= 22) {
-      this.playTone(this.layerGains[1], 'triangle', bNote, bNote * 0.99, 0.2, 0.35);
-    }
-
-    // L2: Kick & snare
-    if (this.colorLevel >= 46) {
-      if (step === 0 || step === 6 || step === 8 || step === 14) {
-        this.playTone(this.layerGains[2], 'sine', 135, 42, 0.14, 0.45);
-      }
-      if (step === 4 || step === 12) {
-        this.playNoise(this.layerGains[2], 0.11, 1400, 1.1, 0.28);
-      }
-    }
-
-    // L3: Offbeat hats & warm chords
-    if (this.colorLevel >= 72) {
-      if (step % 2 === 1) {
-        this.playNoise(this.layerGains[3], 0.04, 6200, 2, 0.14);
-      }
-      if (step % 4 === 0) {
-        const root = CHORD_ROOTS[Math.floor(step / 4) % 4];
-        this.playTone(this.layerGains[3], 'sine', root, root, 0.42, 0.12);
-        this.playTone(this.layerGains[3], 'sine', root * 1.189, root * 1.189, 0.42, 0.1);
-        this.playTone(this.layerGains[3], 'sine', root * 1.498, root * 1.498, 0.42, 0.1);
-      }
-    }
-
-    // L4: Full Color lead melody
-    if (this.colorLevel >= 96) {
-      const lNote = LEAD_SEQ[step];
-      if (lNote > 0) {
-        this.playTone(this.layerGains[4], 'sawtooth', lNote, lNote, 0.16, 0.09);
-      }
-    }
-
-    // L5: OVERCOLOR urgent pulse arp
-    if (this.overcolor) {
-      const aNote = ARP_SEQ[step % ARP_SEQ.length];
-      this.playTone(this.layerGains[5], 'square', aNote, aNote, 0.09, 0.065);
-    }
-  }
-
-  public playSfx(name: SoundName, volume = 0.7, pitch = 1.0): void {
-    if (!this.ctx || !this.sfxGain || this.muted || this.ctx.state !== 'running') return;
-    const now = performance.now();
-    const last = this.lastSoundAt.get(name) ?? 0;
-    if (now - last < 48) return; // Prevent ear-piercing stacking
-    this.lastSoundAt.set(name, now);
-
-    const v = Math.min(1, Math.max(0.05, volume));
-    const p = Math.min(2.0, Math.max(0.4, pitch));
-    const dest = this.sfxGain;
-
-    switch (name) {
-      case 'punch':
-        this.playTone(dest, 'triangle', 190 * p, 58 * p, 0.1, 0.45 * v);
-        this.playNoise(dest, 0.07, 900 * p, 1.2, 0.25 * v);
-        break;
-      case 'weaponHit':
-        this.playTone(dest, 'sawtooth', 260 * p, 70 * p, 0.14, 0.35 * v);
-        this.playNoise(dest, 0.1, 1600 * p, 0.9, 0.38 * v);
-        break;
-      case 'fall':
-        this.playTone(dest, 'sine', 120 * p, 48 * p, 0.11, 0.32 * v);
-        break;
-      case 'spring':
-        this.playTone(dest, 'sine', 240 * p, 680 * p, 0.2, 0.36 * v);
-        this.playTone(dest, 'triangle', 520 * p, 280 * p, 0.16, 0.22 * v, 0.05);
-        break;
-      case 'wind':
-        this.playNoise(dest, 0.22, 650 * p, 0.8, 0.26 * v);
-        break;
-      case 'ink':
-        this.playNoise(dest, 0.09, 2200 * p, 2.2, 0.22 * v);
-        break;
-      case 'break':
-        this.playNoise(dest, 0.24, 3400 * p, 0.7, 0.42 * v);
-        this.playTone(dest, 'triangle', 980 * p, 320 * p, 0.12, 0.24 * v);
-        this.playTone(dest, 'triangle', 1420 * p, 520 * p, 0.14, 0.18 * v, 0.04);
-        break;
-      case 'awaken':
-        this.playTone(dest, 'triangle', 330 * p, 330 * p, 0.45, 0.28 * v, 0);
-        this.playTone(dest, 'triangle', 440 * p, 440 * p, 0.5, 0.28 * v, 0.07);
-        this.playTone(dest, 'triangle', 659.25 * p, 659.25 * p, 0.65, 0.32 * v, 0.14);
-        this.playTone(dest, 'sine', 880 * p, 880 * p, 0.75, 0.26 * v, 0.21);
-        break;
-      case 'victory':
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-          this.playTone(dest, 'triangle', f, f, 0.32, 0.28 * v, i * 0.09);
-        });
-        break;
-      case 'defeat':
-        [392, 349.23, 311.13, 261.63].forEach((f, i) => {
-          this.playTone(dest, 'triangle', f, f, 0.3, 0.24 * v, i * 0.11);
-        });
-        break;
-      case 'grab':
-        this.playTone(dest, 'sine', 340 * p, 480 * p, 0.06, 0.26 * v);
-        break;
-      case 'throw':
-        this.playTone(dest, 'triangle', 260 * p, 540 * p, 0.12, 0.26 * v);
-        this.playNoise(dest, 0.1, 1200 * p, 1.5, 0.2 * v);
-        break;
-      case 'cannon':
-        this.playTone(dest, 'sine', 160 * p, 34, 0.26, 0.55 * v);
-        this.playNoise(dest, 0.26, 420 * p, 0.6, 0.45 * v);
-        break;
-      case 'polarity':
-        this.playTone(dest, 'sine', 420 * p, 840 * p, 0.11, 0.24 * v);
-        this.playTone(dest, 'sine', 840 * p, 420 * p, 0.11, 0.18 * v, 0.05);
-        break;
-      case 'pickup':
-        this.playTone(dest, 'triangle', 480 * p, 720 * p, 0.08, 0.25 * v);
-        break;
-      case 'countdown':
-        this.playTone(dest, 'sine', 660 * p, 660 * p, 0.08, 0.2 * v);
-        break;
-      case 'ko':
-        this.playTone(dest, 'sawtooth', 180, 32, 0.42, 0.48 * v);
-        this.playNoise(dest, 0.36, 700, 0.7, 0.48 * v);
-        break;
+  public playShoot(weapon?: WeaponId) {
+    switch (weapon) {
       case 'rocket':
-        this.playNoise(dest, 0.28, 950 * p, 0.7, 0.38 * v);
-        this.playTone(dest, 'sawtooth', 110 * p, 220 * p, 0.22, 0.22 * v);
+        this.tone(180, 65, 0.22, 'sawtooth', 0.22);
+        this.noise(0.18, 0.16, 1200);
         break;
       case 'blackhole':
-        this.playTone(dest, 'sine', 95, 52, 0.55, 0.4 * v);
-        this.playTone(dest, 'triangle', 320, 90, 0.5, 0.2 * v);
+        this.tone(240, 75, 0.28, 'sine', 0.24);
+        this.tone(120, 52, 0.3, 'triangle', 0.16);
+        break;
+      case 'solar':
+        this.tone(540, 190, 0.16, 'triangle', 0.2);
+        break;
+      case 'crescent':
+        this.tone(620, 420, 0.12, 'sine', 0.16);
+        this.tone(420, 780, 0.12, 'triangle', 0.12, 0.06);
+        break;
+      case 'meteor':
+        this.tone(130, 42, 0.24, 'square', 0.2);
+        this.noise(0.16, 0.18, 520);
+        break;
+      case 'satellite':
+        this.tone(1240, 520, 0.09, 'sawtooth', 0.1);
+        break;
+      case 'wormhole':
+        this.tone(420, 920, 0.18, 'sine', 0.18);
+        break;
+      case 'comet':
+        this.tone(940, 360, 0.14, 'triangle', 0.16);
+        break;
+      case 'telescope':
+        this.tone(1480, 260, 0.22, 'sawtooth', 0.18);
+        this.tone(2200, 880, 0.16, 'sine', 0.14);
+        this.noise(0.14, 0.16, 2200);
+        break;
+      default:
+        this.tone(360, 160, 0.12, 'triangle', 0.15);
+    }
+  }
+
+  public playEvent(ev: SimEvent, localId: string) {
+    const isLocal = ev.playerId === localId || ev.targetId === localId || ev.attackerId === localId;
+    const volScale = isLocal ? 1.0 : 0.45;
+    switch (ev.type) {
+      case 'shoot':
+        if (isLocal) this.playShoot(ev.weaponId);
+        break;
+      case 'skill':
+        if (ev.weaponId === 'rocket') {
+          this.noise(0.42, 0.22 * volScale, 1400);
+          this.tone(140, 260, 0.4, 'sawtooth', 0.16 * volScale);
+        } else if (ev.weaponId === 'blackhole') {
+          this.tone(110, 42, 0.55, 'sine', 0.28 * volScale);
+          this.tone(220, 68, 0.45, 'triangle', 0.18 * volScale);
+        } else if (ev.weaponId === 'wormhole') {
+          this.tone(320, 1180, 0.25, 'sine', 0.2 * volScale);
+        } else if (ev.weaponId === 'telescope') {
+          this.tone(520, 1040, 0.22, 'sine', 0.2 * volScale, 0);
+          this.tone(780, 1560, 0.28, 'triangle', 0.16 * volScale, 0.08);
+        } else {
+          this.tone(280, 620, 0.26, 'sawtooth', 0.16 * volScale);
+        }
+        break;
+      case 'attach':
+        if (isLocal) this.tone(240, 420, 0.08, 'triangle', 0.16);
+        break;
+      case 'detach':
+        if (isLocal) this.tone(390, 190, 0.09, 'sine', 0.14);
+        break;
+      case 'edge_snap':
+        if (isLocal) this.tone(680, 520, 0.045, 'square', 0.08);
+        break;
+      case 'jump':
+        if (isLocal) this.tone(210, 480, 0.11, 'triangle', 0.14);
+        break;
+      case 'dash':
+        this.noise(0.12, 0.14 * volScale, 1800);
+        this.tone(420, 190, 0.11, 'sine', 0.14 * volScale);
+        break;
+      case 'hit':
+        this.tone(240, 95, 0.12, 'square', 0.18 * volScale);
+        this.noise(0.08, 0.1 * volScale, 900);
+        break;
+      case 'ragdoll_bounce':
+        this.tone(160, 72, 0.11, 'triangle', 0.14 * volScale);
+        break;
+      case 'explosion':
+      case 'asteroid_break':
+        this.noise(0.32, 0.24 * volScale, 680);
+        this.tone(110, 32, 0.34, 'sawtooth', 0.2 * volScale);
+        break;
+      case 'ko':
+        this.tone(480, 120, 0.36, 'sawtooth', 0.24);
+        this.noise(0.36, 0.22, 850);
+        break;
+      case 'portal':
+        this.tone(540, 1080, 0.14, 'sine', 0.18 * volScale);
+        this.tone(1080, 440, 0.18, 'triangle', 0.12 * volScale, 0.06);
+        break;
+      case 'disaster_warn':
+        this.tone(580, 420, 0.22, 'sawtooth', 0.16, 0);
+        this.tone(580, 420, 0.22, 'sawtooth', 0.16, 0.3);
+        break;
+      case 'disaster_start':
+        this.tone(200, 62, 0.6, 'sawtooth', 0.22);
+        this.noise(0.45, 0.18, 900);
+        break;
+      case 'victory':
+        this.tone(392, 392, 0.16, 'triangle', 0.22, 0);
+        this.tone(523.25, 523.25, 0.18, 'triangle', 0.22, 0.14);
+        this.tone(659.25, 659.25, 0.2, 'triangle', 0.22, 0.28);
+        this.tone(783.99, 783.99, 0.45, 'triangle', 0.25, 0.42);
+        break;
+      case 'defeat':
+        this.tone(330, 330, 0.18, 'sawtooth', 0.16, 0);
+        this.tone(293.66, 293.66, 0.2, 'sawtooth', 0.16, 0.18);
+        this.tone(246.94, 196, 0.42, 'sawtooth', 0.18, 0.36);
+        break;
+      case 'catch':
+        if (isLocal) this.tone(560, 880, 0.1, 'sine', 0.16);
+        break;
+      case 'special_ko':
+        this.tone(440, 880, 0.14, 'triangle', 0.24, 0);
+        this.tone(660, 1180, 0.22, 'sine', 0.22, 0.08);
+        break;
+      case 'item_pickup':
+        if (isLocal) {
+          this.tone(520, 780, 0.09, 'sine', 0.18, 0);
+          this.tone(780, 1040, 0.12, 'triangle', 0.16, 0.06);
+        }
+        break;
+      case 'reflect':
+        this.tone(1120, 1680, 0.08, 'sine', 0.15 * volScale);
+        break;
+      case 'uranium_warn':
+        this.tone(320, 640, 0.2, 'sawtooth', 0.16 * volScale);
+        this.tone(640, 320, 0.2, 'sawtooth', 0.16 * volScale, 0.22);
+        break;
+      case 'uranium_blast':
+        this.noise(0.45, 0.28 * volScale, 520);
+        this.tone(95, 28, 0.45, 'sawtooth', 0.25 * volScale);
+        break;
+      case 'shield_block':
+        if (isLocal) this.tone(740, 420, 0.14, 'triangle', 0.22);
+        break;
+      case 'emergency_thrust':
+        if (isLocal) {
+          this.noise(0.18, 0.2, 2200);
+          this.tone(300, 620, 0.16, 'sawtooth', 0.18);
+        }
+        break;
+      case 'surface_grab':
+        if (isLocal) this.tone(280, 460, 0.09, 'square', 0.12);
+        break;
+      case 'wall_kick':
+        if (isLocal) this.tone(260, 640, 0.12, 'triangle', 0.18);
+        break;
+      case 'orbit_lap':
+        if (isLocal) this.tone(660, 990, 0.1, 'sine', 0.12);
+        break;
+      case 'observation_end':
+        if (isLocal) this.tone(620, 280, 0.16, 'sine', 0.14);
         break;
     }
   }
 }
+
+export const gameAudio = new GameAudioEngine();

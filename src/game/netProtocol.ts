@@ -1,5 +1,10 @@
 import {
+  AsteroidDevice,
   AsteroidState,
+  DeviceCapsuleState,
+  DeviceGravityMode,
+  DeviceGyroMode,
+  DeviceType,
   DisasterKind,
   HazardField,
   MoveState,
@@ -12,6 +17,41 @@ import {
   SupplyItemType,
   WorldState,
 } from './types';
+
+const DEVICE_TYPES: DeviceType[] = [
+  'thruster',
+  'gyroscope',
+  'control_core',
+  'shield_generator',
+  'gravity_generator',
+  'tractor_beam',
+  'energy_core',
+  'repair_module',
+];
+const GRAVITY_MODES: DeviceGravityMode[] = ['attract', 'repel', 'off'];
+const GYRO_MODES: DeviceGyroMode[] = ['stabilize', 'cw', 'ccw', 'stop'];
+
+/** [id, typeIdx, astId, ownerId, lx, ly, lAng, hp, maxHp, flags, fuel, energy, shield, modeIdx, tractorTargetId] */
+export type CompactDevice = [
+  string,
+  number,
+  string,
+  string | null,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  string | null,
+];
+
+/** [id, typeIdx, x, y, ang, ttl] */
+export type CompactDeviceCapsule = [string, number, number, number, number, number];
 
 // Player boolean flag bitmask
 export const PF_ADHESION = 1 << 0;
@@ -216,6 +256,10 @@ export interface WorldDeltaPacket {
   pt: CompactPortal[];
   it: CompactSupplyItem[];
   st?: StarLight[];
+  dv?: CompactDevice[];
+  dc?: CompactDeviceCapsule[];
+  de?: number;
+  pil?: Array<[string, string | null, string | null, number[]]>; // [playerId, pilotingAstId, coreId, invIndices]
 }
 
 const r1 = (n: number) => Math.round(n * 10) * 0.1;
@@ -428,6 +472,57 @@ export function encodeWorldDelta(
       color: s.color,
     }));
   }
+  if (world.devicesEnabled) pkt.de = 1;
+  if (world.devices && world.devices.length > 0) {
+    pkt.dv = world.devices.map((d) => {
+      const flags = (d.active ? 1 : 0) | (d.firing ? 2 : 0) | (d.overheated ? 4 : 0);
+      const modeIdx =
+        d.type === 'gravity_generator'
+          ? Math.max(0, GRAVITY_MODES.indexOf(d.gravityMode ?? 'attract'))
+          : d.type === 'gyroscope'
+            ? Math.max(0, GYRO_MODES.indexOf(d.gyroMode ?? 'stabilize'))
+            : 0;
+      return [
+        d.id,
+        Math.max(0, DEVICE_TYPES.indexOf(d.type)),
+        d.asteroidId,
+        d.ownerId,
+        r1(d.localX),
+        r1(d.localY),
+        r2(d.localAngle),
+        Math.round(d.hp),
+        Math.round(d.maxHp),
+        flags,
+        Math.round(d.fuel ?? 0),
+        Math.round(d.energy ?? 0),
+        Math.round(d.shield ?? 0),
+        modeIdx,
+        d.tractorTargetId ?? null,
+      ];
+    });
+  }
+  if (world.deviceCapsules && world.deviceCapsules.length > 0) {
+    pkt.dc = world.deviceCapsules.map((c) => [
+      c.id,
+      Math.max(0, DEVICE_TYPES.indexOf(c.type)),
+      r1(c.x),
+      r1(c.y),
+      r2(c.angle),
+      r1(c.ttl),
+    ]);
+  }
+  const pilList: Array<[string, string | null, string | null, number[]]> = [];
+  for (const pl of world.players) {
+    if (pl.pilotingAsteroidId || (pl.deviceInventory && pl.deviceInventory.length > 0)) {
+      pilList.push([
+        pl.id,
+        pl.pilotingAsteroidId ?? null,
+        pl.pilotingCoreId ?? null,
+        (pl.deviceInventory ?? []).map((dt) => Math.max(0, DEVICE_TYPES.indexOf(dt))),
+      ]);
+    }
+  }
+  if (pilList.length > 0) pkt.pil = pilList;
   if (aNew.length > 0) pkt.aNew = aNew;
   if (aDel.length > 0) pkt.aDel = aDel;
   return pkt;
@@ -686,6 +781,73 @@ export function applyWorldDelta(current: WorldState, delta: WorldDeltaPacket, lo
     portalCooldown: 0,
   }));
 
+  // Merge v1.4 devices, capsules, and pilot/inventory info
+  const nextDevices: AsteroidDevice[] = (delta.dv ?? []).map((row) => {
+    const type = DEVICE_TYPES[row[1]] ?? 'thruster';
+    const flags = row[9];
+    return {
+      id: row[0],
+      type,
+      asteroidId: row[2],
+      ownerId: row[3],
+      teamId: row[3],
+      localX: row[4],
+      localY: row[5],
+      localAngle: row[6],
+      hp: row[7],
+      maxHp: row[8],
+      mass: 1.5,
+      energyCost: 0,
+      active: (flags & 1) !== 0,
+      firing: (flags & 2) !== 0,
+      overheated: (flags & 4) !== 0,
+      cooldown: 0,
+      fuel: type === 'thruster' ? row[10] : undefined,
+      maxFuel: type === 'thruster' ? 100 : undefined,
+      energy: type === 'energy_core' ? row[11] : undefined,
+      maxEnergy: type === 'energy_core' ? 100 : undefined,
+      shield: type === 'shield_generator' ? row[12] : undefined,
+      maxShield: type === 'shield_generator' ? 150 : undefined,
+      gravityMode: type === 'gravity_generator' ? (GRAVITY_MODES[row[13]] ?? 'attract') : undefined,
+      gyroMode: type === 'gyroscope' ? (GYRO_MODES[row[13]] ?? 'stabilize') : undefined,
+      tractorTargetId: type === 'tractor_beam' ? row[14] : undefined,
+    };
+  });
+
+  const nextCapsules: DeviceCapsuleState[] = (delta.dc ?? []).map((row) => ({
+    id: row[0],
+    type: DEVICE_TYPES[row[1]] ?? 'thruster',
+    x: row[2],
+    y: row[3],
+    vx: 0,
+    vy: 0,
+    radius: 17,
+    angle: row[4],
+    ttl: row[5],
+  }));
+
+  if (delta.pil) {
+    const pMap = new Map(nextPlayers.map((pl) => [pl.id, pl]));
+    for (const pl of nextPlayers) {
+      pl.pilotingAsteroidId = null;
+      pl.pilotingCoreId = null;
+      pl.deviceInventory = [];
+    }
+    for (const [pid, astId, coreId, invIdx] of delta.pil) {
+      const target = pMap.get(pid);
+      if (!target) continue;
+      target.pilotingAsteroidId = astId;
+      target.pilotingCoreId = coreId;
+      target.deviceInventory = invIdx.map((idx) => DEVICE_TYPES[idx] ?? 'thruster');
+    }
+  } else {
+    for (const pl of nextPlayers) {
+      pl.pilotingAsteroidId = null;
+      pl.pilotingCoreId = null;
+      pl.deviceInventory = [];
+    }
+  }
+
   return {
     ...current,
     tick: delta.t,
@@ -713,5 +875,8 @@ export function applyWorldDelta(current: WorldState, delta: WorldDeltaPacket, lo
     portals: nextPortals,
     items: nextItems,
     stars: delta.st ?? current.stars,
+    devices: nextDevices,
+    deviceCapsules: nextCapsules,
+    devicesEnabled: delta.de === 1,
   };
 }

@@ -1,6 +1,6 @@
 {
-  "name": "MONO CHAOS",
-  "description": "A comical 2D ragdoll physics brawler for 2-8 players where a stark black-and-white hand-drawn world erupts into full color as the battle intensifies.",
+  "name": "ASTEROID MAYHEM",
+  "description": "v1.0 FIRST ORBIT — 2D space action battle game with precision polygon gravity adhesion, ragdoll physics, 8 special weapons, CPU AI, and online multiplayer.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
