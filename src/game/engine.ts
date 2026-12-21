@@ -1635,8 +1635,16 @@ export class GameEngine {
           aimWorld,
           { fps: this.fps, ping: this.ping },
           this.world.config.sandbox
-            ? { selectedAsteroidId: this.sandboxSelectedId, activeTool: this.sandboxTool }
-            : undefined
+            ? {
+                selectedAsteroidId: this.sandboxSelectedId,
+                activeTool: this.sandboxTool,
+                deviceType: this.sandboxDeviceType,
+                placeAngleOffset: this.placeAngleOffset,
+              }
+            : {
+                selectedAsteroidId: null,
+                placeAngleOffset: this.placeAngleOffset,
+              }
         );
 
         // Emit throttled HUD snapshot (~15Hz) so React doesn't re-render at 60Hz!

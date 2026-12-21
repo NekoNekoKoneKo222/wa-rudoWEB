@@ -10,6 +10,7 @@ import {
 } from './telescope';
 import {
   AsteroidState,
+  DeviceType,
   GameSettings,
   HazardField,
   PlayerState,
@@ -364,7 +365,12 @@ export class GameRenderer {
     isTitleDemo = false,
     aimWorld?: { x: number; y: number },
     debugInfo?: { fps: number; ping: number },
-    sandboxOptions?: { selectedAsteroidId: string | null; activeTool?: string }
+    sandboxOptions?: {
+      selectedAsteroidId: string | null;
+      activeTool?: string;
+      deviceType?: DeviceType;
+      placeAngleOffset?: number;
+    }
   ) {
     const ctx = this.ctx;
     const preset = QUALITY_PRESETS[settings.quality];
@@ -554,12 +560,42 @@ export class GameRenderer {
       if (localPlayer.pilotingAsteroidId) {
         this.drawPilotTrajectory(ctx, world, localPlayer);
       } else if (
+        world.config.sandbox &&
+        sandboxOptions?.activeTool === 'device_place' &&
+        sandboxOptions.deviceType &&
+        aimWorld
+      ) {
+        this.drawDevicePlacementPreview(
+          ctx,
+          world,
+          localPlayer,
+          aimWorld,
+          sandboxOptions.deviceType,
+          sandboxOptions.placeAngleOffset ?? 0,
+          true
+        );
+      } else if (
         world.devicesEnabled &&
         localPlayer.deviceInventory &&
         localPlayer.deviceInventory.length > 0 &&
         aimWorld
       ) {
-        this.drawDevicePlacementPreview(ctx, world, localPlayer, aimWorld);
+        const previewTarget =
+          settings.controlMode === 'touch'
+            ? {
+                x: localPlayer.x + Math.cos(localPlayer.aimAngle) * 120,
+                y: localPlayer.y + Math.sin(localPlayer.aimAngle) * 120,
+              }
+            : aimWorld;
+        this.drawDevicePlacementPreview(
+          ctx,
+          world,
+          localPlayer,
+          previewTarget,
+          undefined,
+          sandboxOptions?.placeAngleOffset ?? 0,
+          false
+        );
       }
       this.drawOrbitUi(ctx, world, localPlayer, world.timeElapsed);
     }
@@ -727,9 +763,11 @@ export class GameRenderer {
 
     ctx.restore(); // end world transform
 
-    // 4. Screen-space off-screen enemy direction indicators
+    // 4. Screen-space off-screen enemy direction indicators, boundary warnings & corner radar
     if (!isTitleDemo && localPlayer) {
       this.drawEnemyMarkers(ctx, world, localPlayer);
+      this.drawBoundaryWarningOverlay(ctx, world, localPlayer);
+      this.drawMinimapRadar(ctx, world, localPlayer);
       if (isTelescopeObserving) {
         this.drawTelescopeLensHud(ctx, localPlayer);
       }
@@ -849,16 +887,73 @@ export class GameRenderer {
   }
 
   private drawBoundsRing(ctx: CanvasRenderingContext2D, world: WorldState) {
+    const r = world.boundsRadius;
+    const isZeroG = world.zeroGravityOverride;
+    const rgb = isZeroG ? '167, 139, 250' : '248, 113, 113';
+    const pulse = 0.85 + Math.sin(world.timeElapsed * 3.2) * 0.15;
+
     ctx.save();
-    ctx.strokeStyle = world.zeroGravityOverride
-      ? 'rgba(167, 139, 250, 0.55)'
-      : 'rgba(248, 113, 113, 0.34)';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([22, 18]);
+    // Outer translucent danger zone band (immediately shows which side is OUT even when zoomed in!)
+    const outerBand = 1600;
     ctx.beginPath();
-    ctx.arc(0, 0, world.boundsRadius, 0, Math.PI * 2);
+    ctx.arc(0, 0, r + outerBand, 0, Math.PI * 2);
+    ctx.arc(0, 0, r, 0, Math.PI * 2, true);
+    ctx.fillStyle = `rgba(${rgb}, 0.13)`;
+    ctx.fill();
+
+    // Inner subtle caution ring at 85% radius
+    ctx.strokeStyle = `rgba(251, 191, 36, 0.28)`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 16]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Strong outer rim glow band
+    ctx.strokeStyle = `rgba(${rgb}, ${0.26 * pulse})`;
+    ctx.lineWidth = 24;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 12, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp high-contrast dashed main boundary line
+    ctx.strokeStyle = `rgba(${rgb}, ${0.88 * pulse})`;
+    ctx.lineWidth = 6;
+    ctx.setLineDash([28, 16]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Perimeter tick marks every 15 degrees for motion & proximity clarity
+    ctx.strokeStyle = `rgba(254, 202, 202, 0.72)`;
+    ctx.lineWidth = 3;
+    for (let deg = 0; deg < 360; deg += 15) {
+      const a = (deg * Math.PI) / 180;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const isMajor = deg % 45 === 0;
+      const tickIn = isMajor ? 26 : 12;
+      const tickOut = isMajor ? 18 : 8;
+      ctx.beginPath();
+      ctx.moveTo(ca * (r - tickIn), sa * (r - tickIn));
+      ctx.lineTo(ca * (r + tickOut), sa * (r + tickOut));
+      ctx.stroke();
+
+      if (isMajor) {
+        ctx.save();
+        ctx.translate(ca * (r + 48), sa * (r + 48));
+        ctx.rotate(this.camAngle);
+        ctx.font = '800 18px "Outfit", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = `rgba(254, 202, 202, 0.85)`;
+        ctx.fillText('エリア外', 0, 0);
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -2547,6 +2642,151 @@ export class GameRenderer {
     }
   }
 
+  /** Pulsing red edge vignette + safe-center return arrow when nearing or outside the arena limit. */
+  private drawBoundaryWarningOverlay(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    local: PlayerState
+  ) {
+    if (local.respawnTimer > 0 || local.eliminated) return;
+    const dist = Math.hypot(local.x, local.y);
+    const ratio = dist / Math.max(1, world.boundsRadius);
+    if (ratio < 0.62) return;
+
+    const urgency = Math.min(1, (ratio - 0.62) / 0.38);
+    const pulse = 0.72 + Math.sin(world.timeElapsed * (4 + urgency * 5)) * 0.28;
+    const alpha = Math.min(0.45, (0.1 + urgency * 0.32) * pulse);
+
+    ctx.save();
+    // Soft edge danger vignette
+    const grad = ctx.createRadialGradient(
+      this.viewW * 0.5,
+      this.viewH * 0.5,
+      Math.min(this.viewW, this.viewH) * (0.42 - urgency * 0.08),
+      this.viewW * 0.5,
+      this.viewH * 0.5,
+      Math.hypot(this.viewW, this.viewH) * 0.55
+    );
+    grad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+    grad.addColorStop(1, `rgba(239, 68, 68, ${alpha.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
+
+    // Directional return arrow pointing back toward arena center (0, 0)
+    const dirX = -local.x / Math.max(1, dist);
+    const dirY = -local.y / Math.max(1, dist);
+    const c = Math.cos(-this.camAngle);
+    const s = Math.sin(-this.camAngle);
+    const sdx = dirX * c - dirY * s;
+    const sdy = dirX * s + dirY * c;
+    const ang = Math.atan2(sdy, sdx);
+
+    const arrowR = Math.min(this.viewW, this.viewH) * 0.26;
+    const ax = this.viewW * 0.5 + sdx * arrowR;
+    const ay = this.viewH * 0.5 + sdy * arrowR;
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+    ctx.fillStyle = ratio >= 1 ? '#FB7185' : '#FDE047';
+    ctx.strokeStyle = '#070b14';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(-10, -11);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-10, 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    const rem = Math.max(0, Math.round(world.boundsRadius - dist));
+    ctx.font = '800 12px "Outfit", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#070b14';
+    const label = ratio >= 1 ? 'エリア外！中央へ戻れ' : `境界まで ${rem}m`;
+    ctx.strokeText(label, ax, ay + 24);
+    ctx.fillStyle = ratio >= 1 ? '#FDA4AF' : '#FEF08A';
+    ctx.fillText(label, ax, ay + 24);
+
+    ctx.restore();
+  }
+
+  /** Compact corner radar showing the exact arena boundary, asteroids, self, and enemies. */
+  private drawMinimapRadar(
+    ctx: CanvasRenderingContext2D,
+    world: WorldState,
+    local: PlayerState
+  ) {
+    const r = Math.min(48, Math.max(38, Math.floor(Math.min(this.viewW, this.viewH) * 0.07)));
+    const cx = 18 + r;
+    const cy = 74 + r;
+    const scale = r / Math.max(1, world.boundsRadius * 1.12);
+
+    ctx.save();
+    // Dark radar backing with danger outer ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.72)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Actual arena limit ring inside radar
+    const arenaR = world.boundsRadius * scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, arenaR, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
+    ctx.fill();
+    ctx.strokeStyle = world.zeroGravityOverride
+      ? 'rgba(167, 139, 250, 0.9)'
+      : 'rgba(248, 113, 113, 0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Faint asteroid blips
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+    for (let i = 0; i < world.asteroids.length; i++) {
+      const a = world.asteroids[i];
+      if (a.radius < 38) continue;
+      const dx = a.x * scale;
+      const dy = a.y * scale;
+      if (dx * dx + dy * dy > (r + 2) * (r + 2)) continue;
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy + dy, Math.max(1.8, a.radius * scale), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player blips
+    for (let i = 0; i < world.players.length; i++) {
+      const p = world.players[i];
+      if (p.respawnTimer > 0 || p.eliminated) continue;
+      let dx = p.x * scale;
+      let dy = p.y * scale;
+      const d = Math.hypot(dx, dy);
+      if (d > r) {
+        dx = (dx / d) * r;
+        dy = (dy / d) * r;
+      }
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy + dy, p.id === local.id ? 3.8 : 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = p.id === local.id ? '#FFFFFF' : p.color;
+      ctx.fill();
+      if (p.id === local.id) {
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
   /** Lightweight BEST MOMENT replay renderer using recorded snapshot frames */
   public renderReplayFrame(frame: ReplayFrame, focusPlayerId: string | null) {
     const ctx = this.ctx;
@@ -2702,6 +2942,28 @@ export class GameRenderer {
           ctx.restore();
         }
       }
+
+      if (d.type === 'repair_module' && d.active) {
+        const rRange = DEVICES_BY_TYPE.repair_module.repairRange ?? 120;
+        const wt = getDeviceWorldTransform(ast, d);
+        for (let j = 0; j < devices.length; j++) {
+          const ally = devices[j];
+          if (ally.id === d.id || ally.asteroidId !== ast.id || ally.hp >= ally.maxHp || ally.hp <= 0) continue;
+          if (Math.hypot(ally.localX - d.localX, ally.localY - d.localY) > rRange) continue;
+          const awt = getDeviceWorldTransform(ast, ally);
+          ctx.save();
+          ctx.strokeStyle = `rgba(52, 211, 153, ${0.45 + Math.sin(time * 8 + j) * 0.25})`;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([5, 5]);
+          ctx.lineDashOffset = -time * 45;
+          ctx.beginPath();
+          ctx.moveTo(wt.x, wt.y);
+          ctx.lineTo(awt.x, awt.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
     }
 
     // Draw mounted device bodies
@@ -2776,6 +3038,17 @@ export class GameRenderer {
       }
       ctx.restore();
 
+      // Overheated thruster pulse ring
+      if (d.overheated) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(251, 113, 133, ${0.55 + Math.sin(time * 14) * 0.3})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(wt.x, wt.y, 15 + Math.sin(time * 10) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // HP bar if damaged
       if (d.hp < d.maxHp) {
         const bw = 24;
@@ -2836,18 +3109,27 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     world: WorldState,
     p: PlayerState,
-    aimWorld: { x: number; y: number }
+    aimWorld: { x: number; y: number },
+    overrideDeviceType?: DeviceType,
+    placeAngleOffset = 0,
+    ignoreDistanceCap = false
   ) {
-    const inv = p.deviceInventory;
-    if (!inv || inv.length === 0) return;
-    const slot = Math.max(0, Math.min(inv.length - 1, p.selectedDeviceSlot ?? 0));
-    const devType = inv[slot];
+    let devType: DeviceType | undefined = overrideDeviceType;
+    if (!devType) {
+      const inv = p.deviceInventory;
+      if (!inv || inv.length === 0) return;
+      const slot = Math.max(0, Math.min(inv.length - 1, p.selectedDeviceSlot ?? 0));
+      devType = inv[slot];
+    }
     let targetAst: AsteroidState | null = null;
     let bestAD = Infinity;
     for (const a of world.asteroids) {
       if (a.attachable === false || a.kind === 'meteor' || a.radius < DEVICE_LIMITS.minAttachFragmentRadius) continue;
       const d = Math.hypot(aimWorld.x - a.x, aimWorld.y - a.y) - a.radius;
-      if (d < 110 && d < bestAD && Math.hypot(p.x - a.x, p.y - a.y) - a.radius < DEVICE_LIMITS.placeMaxDistFromPlayer) {
+      const playerOk =
+        ignoreDistanceCap ||
+        Math.hypot(p.x - a.x, p.y - a.y) - a.radius < DEVICE_LIMITS.placeMaxDistFromPlayer;
+      if (d < 110 && d < bestAD && playerOk) {
         bestAD = d;
         targetAst = a;
       }
@@ -2855,9 +3137,10 @@ export class GameRenderer {
     if (!targetAst) return;
     const snap = snapWorldToAsteroidSurface(targetAst, aimWorld.x, aimWorld.y);
     const check = canPlaceDevice(world, targetAst, devType, snap.localX, snap.localY);
+    const previewAngle = snap.worldAngle + placeAngleOffset;
     ctx.save();
     ctx.translate(snap.worldX, snap.worldY);
-    ctx.rotate(snap.worldAngle);
+    ctx.rotate(previewAngle);
     ctx.fillStyle = check.ok ? 'rgba(52, 211, 153, 0.35)' : 'rgba(251, 113, 133, 0.35)';
     ctx.strokeStyle = check.ok ? '#34D399' : '#FB7185';
     ctx.lineWidth = 2.5;
@@ -2867,6 +3150,20 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Direction cue: thruster pushes opposite exhaust (+X exhaust, -X push); others face +X
+    if (devType === 'thruster' || devType === 'tractor_beam') {
+      const dir = devType === 'thruster' ? -1 : 1;
+      ctx.strokeStyle = check.ok ? (devType === 'thruster' ? '#FDE047' : '#2DD4BF') : '#FB7185';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(dir * 10, 0);
+      ctx.lineTo(dir * 30, 0);
+      ctx.lineTo(dir * 23, -5);
+      ctx.moveTo(dir * 30, 0);
+      ctx.lineTo(dir * 23, 5);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

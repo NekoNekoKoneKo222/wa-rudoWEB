@@ -381,7 +381,7 @@ export function SettingsScreen({
 
             <div className="space-y-2.5 text-sm text-slate-300">
               <label className="flex items-center justify-between cursor-pointer">
-                <span>カメラを向きに合わせて回転</span>
+                <span>カメラを向きに合わせて回転（酔いやすい場合はOFF推奨）</span>
                 <input
                   type="checkbox"
                   checked={settings.cameraFollowRotation}

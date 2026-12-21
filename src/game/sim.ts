@@ -525,6 +525,30 @@ export function createWorld(
   return world;
 }
 
+function isPlayerOwnTetheredAsteroid(p: PlayerState, ast: AsteroidState): boolean {
+  if (p.grabbedAsteroidId === ast.id) return true;
+  if (p.orbitingMeteorIds && p.orbitingMeteorIds.includes(ast.id)) return true;
+  if (ast.launchedById === p.id && (ast.launchGrace ?? 0) > 0) return true;
+  return false;
+}
+
+function getCollidableAsteroidsForPlayer(world: WorldState, p: PlayerState): AsteroidState[] {
+  const hasHeld = Boolean(p.grabbedAsteroidId) || Boolean(p.orbitingMeteorIds && p.orbitingMeteorIds.length > 0);
+  if (!hasHeld) {
+    // Fast path: check only if any asteroid has an active launchGrace belonging to this player
+    let anyGrace = false;
+    for (let i = 0; i < world.asteroids.length; i++) {
+      const a = world.asteroids[i];
+      if (a.launchedById === p.id && (a.launchGrace ?? 0) > 0) {
+        anyGrace = true;
+        break;
+      }
+    }
+    if (!anyGrace) return world.asteroids;
+  }
+  return world.asteroids.filter((a) => !isPlayerOwnTetheredAsteroid(p, a));
+}
+
 /** Find the closest orbit-eligible asteroid within capture range for a player. */
 export function findOrbitCandidate(
   world: WorldState,
@@ -538,6 +562,7 @@ export function findOrbitCandidate(
   for (let i = 0; i < world.asteroids.length; i++) {
     const ast = world.asteroids[i];
     if (ast.kind === 'meteor' || ast.orbitable === false || ast.radius < 48) continue;
+    if (isPlayerOwnTetheredAsteroid(p, ast)) continue;
     const dx = p.x - ast.x;
     const dy = p.y - ast.y;
     const dist = Math.hypot(dx, dy);
@@ -2854,9 +2879,10 @@ function updatePlayer(
       });
     }
 
-    // 3. SURFACE GRAB: grab nearby polygon face if not slamming at extreme speed
+    // 3. SURFACE GRAB: grab nearby polygon face if not slamming at extreme speed (never own held/orbiting meteor)
+    const collidableRagdoll = getCollidableAsteroidsForPlayer(world, p);
     if (inp.surfaceGrab && Math.hypot(p.vx, p.vy) <= PHYSICS_V13_CONFIG.surfaceGrabMaxRelSpeed) {
-      const attachable = world.asteroids.filter((a) => a.attachable !== false);
+      const attachable = collidableRagdoll.filter((a) => a.attachable !== false);
       const grabHit = findClosestPolygonEdge(p.x, p.y, attachable, PHYSICS_V13_CONFIG.surfaceGrabRange);
       if (grabHit) {
         p.ragdollTimer = 0;
@@ -2876,7 +2902,7 @@ function updatePlayer(
     p.vx *= Math.pow(0.92, dt);
     p.vy *= Math.pow(0.92, dt);
 
-    const col = resolveCircleVsAsteroids(p.x, p.y, PLAYER_RADIUS, world.asteroids);
+    const col = resolveCircleVsAsteroids(p.x, p.y, PLAYER_RADIUS, collidableRagdoll);
     if (col.hit && col.asteroid) {
       p.x = col.x;
       p.y = col.y;
@@ -3098,8 +3124,8 @@ function updatePlayer(
           p.slingshotExitVy = anchor.vy + ty * p.orbitSpeed;
         }
 
-        // Check obstacle collision (never phase through another asteroid!)
-        const others = world.asteroids.filter((a) => a.id !== anchor.id);
+        // Check obstacle collision (never phase through another asteroid, but ignore own held/orbiting meteors!)
+        const others = getCollidableAsteroidsForPlayer(world, p).filter((a) => a.id !== anchor.id);
         const col = resolveCircleVsAsteroids(p.x, p.y, PLAYER_RADIUS, others);
         if (col.hit && col.asteroid) {
           p.x = col.x;
@@ -3122,7 +3148,7 @@ function updatePlayer(
   } else if (canAdhere && p.attachedAsteroidId) {
     // ATTACHED state: exact precision polygon gravity adhesion (outer edge OR hollow inner wall!)
     const ast = world.asteroids.find((a) => a.id === p.attachedAsteroidId);
-    if (!ast || ast.attachable === false) {
+    if (!ast || ast.attachable === false || isPlayerOwnTetheredAsteroid(p, ast)) {
       detachPlayer(world, p, events, false);
     } else if (p.attachedInnerWall && ast.isHollow && ast.innerRadius) {
       // Hollow asteroid inner wall precision adhesion with exact inward normal
@@ -3239,7 +3265,8 @@ function updatePlayer(
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    const col = resolveCircleVsAsteroids(p.x, p.y, PLAYER_RADIUS, world.asteroids);
+    const collidableSpace = getCollidableAsteroidsForPlayer(world, p);
+    const col = resolveCircleVsAsteroids(p.x, p.y, PLAYER_RADIUS, collidableSpace);
     if (col.hit && col.asteroid) {
       p.x = col.x;
       p.y = col.y;
@@ -3279,7 +3306,7 @@ function updatePlayer(
         }
       }
     } else if (canAdhere && p.detachCooldown <= 0) {
-      const attachable = world.asteroids.filter((a) => a.attachable !== false);
+      const attachable = collidableSpace.filter((a) => a.attachable !== false);
       const moveLen = Math.hypot(p.vx, p.vy);
       const mdx = moveLen > 1 ? p.vx / moveLen : 0;
       const mdy = moveLen > 1 ? p.vy / moveLen : -1;
