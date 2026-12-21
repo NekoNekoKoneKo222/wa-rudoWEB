@@ -1,258 +1,271 @@
-import { DEFAULT_KEYBINDS } from './config';
-import { SPECIAL_KO_CONFIG, SPECIAL_KO_META } from './specialKo';
-import { evaluateTelescopeUnlock } from './telescope';
-import {
-  GameSettings,
-  PLAYER_COLORS,
-  PlayerProgress,
-  PlayerRecords,
-  QualityLevel,
-  SpecialKoType,
-  WeaponId,
-} from './types';
-import { WEAPON_LIST } from './weapons';
+import type { QualityLevel, TouchControlMode, WeaponId, WeaponSkin } from '../shared/types.ts';
+import { WEAPONS_BY_ID } from '../shared/weapons.ts';
 
-const PROGRESS_KEY = 'asteroid_mayhem_progress_v1';
-const SETTINGS_KEY = 'asteroid_mayhem_settings_v1';
-const SESSION_TOKEN_KEY = 'asteroid_mayhem_session_token';
+const SETTINGS_KEY = 'mono_chaos_settings_v1';
+const MASTERY_KEY = 'mono_chaos_mastery_v1';
+const PROFILE_KEY = 'mono_chaos_profile_v1';
 
-export function createEmptyRecords(): PlayerRecords {
-  return {
-    meteorKos: 0,
-    chainKos: 0,
-    longestShot: 0,
-    maxSpeed: 0,
-    maxChainCount: 0,
-    asteroidsDestroyed: 0,
-    orbitUses: 0,
-    specialKoCounts: {},
-    achievements: [],
-    titles: [],
-    mastery: {},
-    longRangeMeteorKos: 0,
-    orbitLaps: 0,
-  };
+export interface UserSettings {
+  quality: QualityLevel;
+  bgmVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  muted: boolean;
+  touchControls: TouchControlMode;
+  screenShake: boolean;
+  reducedFlash: boolean;
+  autoPickup: boolean;
 }
 
-function defaultQuality(): QualityLevel {
-  if (typeof window === 'undefined') return 'HIGH';
-  const ua = navigator.userAgent || '';
-  const isMobile = /iPad|iPhone|iPod|Android/i.test(ua);
-  const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 4;
-  if (isMobile || mem <= 4) return 'MEDIUM';
+export interface WeaponMasteryEntry {
+  xp: number;
+  matches: number;
+  wins: number;
+  kos: number;
+  skin: WeaponSkin;
+}
+
+export type MasteryMap = Partial<Record<WeaponId, WeaponMasteryEntry>>;
+
+export interface UserProfile {
+  name: string;
+  favoriteWeapon: WeaponId;
+  favorites?: WeaponId[];
+  recentWeapons?: WeaponId[];
+}
+
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  quality: 'HIGH',
+  bgmVolume: 0.48,
+  sfxVolume: 0.72,
+  muted: false,
+  touchControls: 'AUTO',
+  screenShake: true,
+  reducedFlash: false,
+  autoPickup: true,
+};
+
+export interface QualityPreset {
+  label: string;
+  maxDpr: number;
+  maxParticles: number;
+  maxSplats: number;
+  maxTrails: number;
+  particleScale: number;
+  splatLife: number;
+  wobbleLines: boolean;
+  paperGrain: boolean;
+  bgDetail: number; // 0..2
+}
+
+export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
+  ULTRA_LOW: {
+    label: 'ULTRA LOW',
+    maxDpr: 1.0,
+    maxParticles: 65,
+    maxSplats: 28,
+    maxTrails: 20,
+    particleScale: 0.35,
+    splatLife: 6,
+    wobbleLines: false,
+    paperGrain: false,
+    bgDetail: 0,
+  },
+  LOW: {
+    label: 'LOW',
+    maxDpr: 1.0,
+    maxParticles: 150,
+    maxSplats: 70,
+    maxTrails: 40,
+    particleScale: 0.6,
+    splatLife: 11,
+    wobbleLines: false,
+    paperGrain: true,
+    bgDetail: 1,
+  },
+  MEDIUM: {
+    label: 'MEDIUM',
+    maxDpr: 1.25,
+    maxParticles: 240,
+    maxSplats: 105,
+    maxTrails: 55,
+    particleScale: 0.78,
+    splatLife: 15,
+    wobbleLines: false,
+    paperGrain: true,
+    bgDetail: 1,
+  },
+  HIGH: {
+    label: 'HIGH',
+    maxDpr: 1.5,
+    maxParticles: 360,
+    maxSplats: 160,
+    maxTrails: 80,
+    particleScale: 0.92,
+    splatLife: 22,
+    wobbleLines: true,
+    paperGrain: true,
+    bgDetail: 2,
+  },
+  ULTRA: {
+    label: 'ULTRA',
+    maxDpr: 2.0,
+    maxParticles: 640,
+    maxSplats: 260,
+    maxTrails: 120,
+    particleScale: 1.15,
+    splatLife: 32,
+    wobbleLines: true,
+    paperGrain: true,
+    bgDetail: 2,
+  },
+};
+
+function getDefaultQuality(): QualityLevel {
+  if (typeof window !== 'undefined') {
+    const isTouch = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    if (isTouch) return 'MEDIUM';
+  }
   return 'HIGH';
 }
 
-export function loadProgress(): PlayerProgress {
-  const fallback: PlayerProgress = {
-    totalKOs: 0,
-    wins: 0,
-    matchesPlayed: 0,
-    playTimeSeconds: 0,
-    unlockedWeapons: ['rocket'],
-    selectedWeapon: 'rocket',
-    playerName: `PILOT-${Math.floor(100 + Math.random() * 899)}`,
-    playerColor: PLAYER_COLORS[0],
-    records: createEmptyRecords(),
-    activeTitle: '',
-  };
-  if (typeof localStorage === 'undefined') return fallback;
-  try {
-    const raw = localStorage.getItem(PROGRESS_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
-    const merged: PlayerProgress = {
-      ...fallback,
-      ...parsed,
-      records: {
-        ...createEmptyRecords(),
-        ...(parsed.records && typeof parsed.records === 'object' ? parsed.records : {}),
-        specialKoCounts: { ...(parsed.records?.specialKoCounts ?? {}) },
-        achievements: Array.isArray(parsed.records?.achievements) ? parsed.records!.achievements : [],
-        titles: Array.isArray(parsed.records?.titles) ? parsed.records!.titles : [],
-        mastery: { ...(parsed.records?.mastery ?? {}) },
-      },
-      activeTitle: typeof parsed.activeTitle === 'string' ? parsed.activeTitle : '',
-    };
-    return syncUnlocks(merged);
-  } catch {
-    return fallback;
-  }
-}
-
-export function syncUnlocks(progress: PlayerProgress): PlayerProgress {
-  const unlocked = new Set<WeaponId>(['rocket', ...(progress.unlockedWeapons || [])]);
-  for (const w of WEAPON_LIST) {
-    if (w.customUnlock) {
-      if (w.id === 'telescope' && evaluateTelescopeUnlock(progress).unlocked) {
-        unlocked.add(w.id);
-      }
-      continue;
-    }
-    if (progress.totalKOs >= w.unlockKOs) {
-      unlocked.add(w.id);
-    }
-  }
-  const unlockedList = Array.from(unlocked);
-  const selectedWeapon = unlocked.has(progress.selectedWeapon) ? progress.selectedWeapon : 'rocket';
-  return {
-    ...progress,
-    unlockedWeapons: unlockedList,
-    selectedWeapon,
-  };
-}
-
-export function saveProgress(progress: PlayerProgress): PlayerProgress {
-  const synced = syncUnlocks(progress);
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify(synced));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-  return synced;
-}
-
-export function recordSpecialKo(
-  progress: PlayerProgress,
-  weaponId: WeaponId,
-  specialKos: SpecialKoType[],
-  chainCount = 0,
-  shotDist = 0
-): PlayerProgress {
-  const rec: PlayerRecords = {
-    ...createEmptyRecords(),
-    ...(progress.records ?? {}),
-    specialKoCounts: { ...(progress.records?.specialKoCounts ?? {}) },
-    achievements: [...(progress.records?.achievements ?? [])],
-    titles: [...(progress.records?.titles ?? [])],
-    mastery: { ...(progress.records?.mastery ?? {}) },
-  };
-  const m = { xp: 0, kos: 0, uses: 0, ...(rec.mastery[weaponId] ?? {}) };
-  let xpGain = SPECIAL_KO_CONFIG.baseKoMasteryXp;
-  m.kos += 1;
-
-  const achSet = new Set(rec.achievements);
-  const titleSet = new Set(rec.titles);
-
-  for (const sk of specialKos) {
-    rec.specialKoCounts[sk] = (rec.specialKoCounts[sk] ?? 0) + 1;
-    const meta = SPECIAL_KO_META[sk];
-    xpGain += meta.masteryXpBonus;
-    achSet.add(sk);
-    titleSet.add(meta.achievementTitle);
-    if (sk === 'METEOR_KO') rec.meteorKos += 1;
-    if (sk === 'CHAIN_REACTION' || sk === 'COSMIC_DOMINO') rec.chainKos += 1;
-  }
-
-  m.xp += Math.round(xpGain * SPECIAL_KO_CONFIG.rewardMultiplier);
-  rec.mastery[weaponId] = m;
-  rec.maxChainCount = Math.max(rec.maxChainCount, chainCount);
-  rec.longestShot = Math.max(rec.longestShot, Math.round(shotDist));
-  rec.achievements = Array.from(achSet);
-  rec.titles = Array.from(titleSet);
-
-  return saveProgress({
-    ...progress,
-    records: rec,
-  });
-}
-
-export function recordLongRangeMeteorKo(progress: PlayerProgress): PlayerProgress {
-  const rec: PlayerRecords = {
-    ...createEmptyRecords(),
-    ...(progress.records ?? {}),
-    specialKoCounts: { ...(progress.records?.specialKoCounts ?? {}) },
-    achievements: [...(progress.records?.achievements ?? [])],
-    titles: [...(progress.records?.titles ?? [])],
-    mastery: { ...(progress.records?.mastery ?? {}) },
-  };
-  rec.longRangeMeteorKos = (rec.longRangeMeteorKos ?? 0) + 1;
-  return saveProgress({
-    ...progress,
-    records: rec,
-  });
-}
-
-export function recordOrbitLap(progress: PlayerProgress, laps = 1): PlayerProgress {
-  const rec: PlayerRecords = {
-    ...createEmptyRecords(),
-    ...(progress.records ?? {}),
-    specialKoCounts: { ...(progress.records?.specialKoCounts ?? {}) },
-    achievements: [...(progress.records?.achievements ?? [])],
-    titles: [...(progress.records?.titles ?? [])],
-    mastery: { ...(progress.records?.mastery ?? {}) },
-  };
-  rec.orbitLaps = (rec.orbitLaps ?? 0) + Math.max(1, laps);
-  return saveProgress({
-    ...progress,
-    records: rec,
-  });
-}
-
-export function loadSettings(): GameSettings {
-  const fallback: GameSettings = {
-    masterVolume: 0.65,
-    seVolume: 0.85,
-    bgmVolume: 0.35,
-    quality: defaultQuality(),
-    showDamageNumbers: true,
-    screenShake: true,
-    showHitboxes: false,
-    cameraFollowRotation: true,
-    autoTouchControls: true,
-    controlMode: 'touch',
-    debugMode: false,
-    keybinds: { ...DEFAULT_KEYBINDS },
-    replayEnabled: true,
-  };
-  if (typeof localStorage === 'undefined') return fallback;
+export function loadSettings(): UserSettings {
+  const defaultQuality = getDefaultQuality();
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    if (!raw) return { ...DEFAULT_USER_SETTINGS, quality: defaultQuality };
+    const parsed = JSON.parse(raw) as Partial<UserSettings>;
     return {
-      ...fallback,
+      ...DEFAULT_USER_SETTINGS,
       ...parsed,
-      controlMode: parsed.controlMode === 'desktop' ? 'desktop' : 'touch',
-      debugMode: Boolean(parsed.debugMode),
-      replayEnabled: parsed.replayEnabled !== false,
-      keybinds: {
-        ...DEFAULT_KEYBINDS,
-        ...(parsed.keybinds && typeof parsed.keybinds === 'object' ? parsed.keybinds : {}),
-      },
+      quality: parsed.quality && parsed.quality in QUALITY_PRESETS ? parsed.quality : defaultQuality,
+      autoPickup: typeof parsed.autoPickup === 'boolean' ? parsed.autoPickup : DEFAULT_USER_SETTINGS.autoPickup,
     };
   } catch {
-    return fallback;
+    return { ...DEFAULT_USER_SETTINGS };
   }
 }
 
-export function saveSettings(settings: GameSettings): void {
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch {
-      // Ignore
-    }
+export function saveSettings(settings: UserSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
-export function getSessionToken(): string {
-  if (typeof sessionStorage === 'undefined') return Math.random().toString(36).slice(2);
-  let tok = sessionStorage.getItem(SESSION_TOKEN_KEY);
-  if (!tok) {
-    tok = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
-    sessionStorage.setItem(SESSION_TOKEN_KEY, tok);
+export function loadProfile(): UserProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) return { name: 'PLAYER', favoriteWeapon: 'HAMMER', favorites: [], recentWeapons: [] };
+    const p = JSON.parse(raw) as Partial<UserProfile>;
+    return {
+      name: typeof p.name === 'string' && p.name.trim() ? p.name.slice(0, 14) : 'PLAYER',
+      favoriteWeapon: p.favoriteWeapon && p.favoriteWeapon in WEAPONS_BY_ID ? p.favoriteWeapon : 'HAMMER',
+      favorites: Array.isArray(p.favorites) ? p.favorites.filter((id): id is WeaponId => id in WEAPONS_BY_ID) : [],
+      recentWeapons: Array.isArray(p.recentWeapons) ? p.recentWeapons.filter((id): id is WeaponId => id in WEAPONS_BY_ID).slice(0, 8) : [],
+    };
+  } catch {
+    return { name: 'PLAYER', favoriteWeapon: 'HAMMER', favorites: [], recentWeapons: [] };
   }
-  return tok;
 }
 
-export function isTouchDevice(): boolean {
-  if (typeof window === 'undefined') return false;
+export function saveProfile(profile: UserProfile): void {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore
+  }
+}
+
+export function toggleFavoriteWeapon(weaponId: WeaponId): WeaponId[] {
+  const profile = loadProfile();
+  const list = new Set<WeaponId>(profile.favorites ?? []);
+  if (list.has(weaponId)) list.delete(weaponId);
+  else list.add(weaponId);
+  const next = Array.from(list);
+  saveProfile({ ...profile, favorites: next });
+  return next;
+}
+
+export function recordRecentWeapon(weaponId: WeaponId): WeaponId[] {
+  const profile = loadProfile();
+  const next = [weaponId, ...(profile.recentWeapons ?? []).filter((id) => id !== weaponId)].slice(0, 8);
+  saveProfile({ ...profile, recentWeapons: next, favoriteWeapon: weaponId });
+  return next;
+}
+
+export function loadMastery(): MasteryMap {
+  try {
+    const raw = localStorage.getItem(MASTERY_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as MasteryMap;
+  } catch {
+    return {};
+  }
+}
+
+export function saveMastery(map: MasteryMap): void {
+  try {
+    localStorage.setItem(MASTERY_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getMasteryEntry(map: MasteryMap, weaponId: WeaponId): WeaponMasteryEntry {
   return (
-    'ontouchstart' in window ||
-    navigator.maxTouchPoints > 0 ||
-    window.matchMedia('(pointer: coarse)').matches
+    map[weaponId] ?? {
+      xp: 0,
+      matches: 0,
+      wins: 0,
+      kos: 0,
+      skin: 'DEFAULT',
+    }
   );
+}
+
+export function xpForLevel(level: number): number {
+  if (level <= 1) return 0;
+  return Math.round(55 * Math.pow(level - 1, 1.38));
+}
+
+export function getMasteryLevel(xp: number): number {
+  for (let lv = 30; lv >= 1; lv -= 1) {
+    if (xp >= xpForLevel(lv)) return lv;
+  }
+  return 1;
+}
+
+export function getMasteryTitle(weaponId: WeaponId, xp: number): string {
+  return getMasteryLevel(xp) >= 20 ? WEAPONS_BY_ID[weaponId].masteryTitle : '';
+}
+
+export const MASTERY_MILESTONES = [
+  { level: 1, label: '基本武器' },
+  { level: 5, label: '白黒反転スキン' },
+  { level: 10, label: '専用エフェクト' },
+  { level: 15, label: '専用勝利モーション' },
+  { level: 20, label: '専用称号' },
+  { level: 30, label: 'マスタリースキン' },
+] as const;
+
+export function awardMasteryXp(
+  weaponId: WeaponId,
+  gainedXp: number,
+  didWin: boolean,
+  kos: number,
+): { map: MasteryMap; prevLevel: number; newLevel: number; entry: WeaponMasteryEntry } {
+  const map = loadMastery();
+  const prev = getMasteryEntry(map, weaponId);
+  const prevLevel = getMasteryLevel(prev.xp);
+  const next: WeaponMasteryEntry = {
+    xp: prev.xp + Math.max(10, Math.round(gainedXp)),
+    matches: prev.matches + 1,
+    wins: prev.wins + (didWin ? 1 : 0),
+    kos: prev.kos + kos,
+    skin: prev.skin,
+  };
+  map[weaponId] = next;
+  saveMastery(map);
+  return { map, prevLevel, newLevel: getMasteryLevel(next.xp), entry: next };
 }

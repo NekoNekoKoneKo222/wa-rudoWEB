@@ -1,13 +1,13 @@
 services:
   - type: web
-    name: asteroid-mayhem
+    name: mono-chaos
     runtime: node
     plan: free
-    buildCommand: npm install --include=dev && npm run build
+    buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: 22.14.0
+        value: "22"
