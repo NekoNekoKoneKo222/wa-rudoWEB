@@ -163,7 +163,7 @@ interface BufferedSnapshot {
   snap: WorldSnapshot;
 }
 
-const REPLAY_MAX_FRAMES = 96; // ~4.8s at 20fps
+const REPLAY_MAX_FRAMES = 72; // ~4.7s at ~15fps
 
 function lerpAngle(a: number, b: number, t: number): number {
   let d = b - a;
@@ -173,10 +173,11 @@ function lerpAngle(a: number, b: number, t: number): number {
 }
 
 function interpolateSnapshot(a: WorldSnapshot, b: WorldSnapshot, t: number): WorldSnapshot {
-  if (a.round !== b.round || a.mapId !== b.mapId) return b;
+  if (t >= 0.99 || a.round !== b.round || a.mapId !== b.mapId) return b;
+  if (t <= 0.01) return a;
   const fMap = new Map(a.fighters.map((f) => [f.id, f]));
-  const wMap = new Map(a.weapons.map((w) => [w.id, w]));
-  const pMap = new Map(a.platforms.map((p) => [p.id, p]));
+  const wMap = b.weapons.length > 0 ? new Map(a.weapons.map((w) => [w.id, w])) : null;
+  const pMap = b.platforms.length > 0 ? new Map(a.platforms.map((p) => [p.id, p])) : null;
 
   return {
     ...b,
@@ -208,26 +209,30 @@ function interpolateSnapshot(a: WorldSnapshot, b: WorldSnapshot, t: number): Wor
         }),
       };
     }),
-    weapons: b.weapons.map((wb) => {
-      const wa = wMap.get(wb.id);
-      if (!wa || Math.hypot(wb.x - wa.x, wb.y - wa.y) > 220) return wb;
-      return {
-        ...wb,
-        x: wa.x + (wb.x - wa.x) * t,
-        y: wa.y + (wb.y - wa.y) * t,
-        a: lerpAngle(wa.a, wb.a, t),
-      };
-    }),
-    platforms: b.platforms.map((pb) => {
-      const pa = pMap.get(pb.id);
-      if (!pa) return pb;
-      return {
-        ...pb,
-        x: pa.x + (pb.x - pa.x) * t,
-        y: pa.y + (pb.y - pa.y) * t,
-        a: lerpAngle(pa.a, pb.a, t),
-      };
-    }),
+    weapons: wMap
+      ? b.weapons.map((wb) => {
+          const wa = wMap.get(wb.id);
+          if (!wa || Math.hypot(wb.x - wa.x, wb.y - wa.y) > 220) return wb;
+          return {
+            ...wb,
+            x: wa.x + (wb.x - wa.x) * t,
+            y: wa.y + (wb.y - wa.y) * t,
+            a: lerpAngle(wa.a, wb.a, t),
+          };
+        })
+      : b.weapons,
+    platforms: pMap
+      ? b.platforms.map((pb) => {
+          const pa = pMap.get(pb.id);
+          if (!pa) return pb;
+          return {
+            ...pb,
+            x: pa.x + (pb.x - pa.x) * t,
+            y: pa.y + (pb.y - pa.y) * t,
+            a: lerpAngle(pa.a, pb.a, t),
+          };
+        })
+      : b.platforms,
     clones: b.clones?.map((cb) => {
       const ca = a.clones?.find((c) => c.id === cb.id);
       if (!ca || ca.parts.length !== cb.parts.length) return cb;
@@ -1524,9 +1529,9 @@ export class GameController {
         }
       }
 
-      // Interpolate remote snapshots at renderTime = now - 65ms
+      // Interpolate remote snapshots at renderTime = now - 90ms (smooth cushion for 20Hz packets)
       if (this.snapBuffer.length >= 2) {
-        const renderTime = now - 65;
+        const renderTime = now - 90;
         let older = this.snapBuffer[0];
         let newer = this.snapBuffer[this.snapBuffer.length - 1];
         for (let i = 0; i < this.snapBuffer.length - 1; i += 1) {
@@ -1607,8 +1612,8 @@ export class GameController {
         this.pushHud(snapToRender);
       }
 
-      // Record replay ring buffer at ~20fps during active match
-      if ((inLocalMatch || inOnlineMatch) && snapToRender.phase !== 'RESULTS' && now - this.lastReplayAt >= 50) {
+      // Record replay ring buffer at ~15fps during active match
+      if ((inLocalMatch || inOnlineMatch) && snapToRender.phase !== 'RESULTS' && now - this.lastReplayAt >= 65) {
         this.lastReplayAt = now;
         this.replayRing.push({ ...snapToRender, events: [] });
         if (this.replayRing.length > REPLAY_MAX_FRAMES) {

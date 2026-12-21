@@ -479,7 +479,7 @@ async function main(): Promise<void> {
         room.phase = engine.phase;
       }
 
-      if (now - room.lastSnapshotAt >= SERVER_SNAPSHOT_MS || phaseChanged) {
+      if (now - room.lastSnapshotAt >= SERVER_SNAPSHOT_MS - 4 || phaseChanged) {
         room.lastSnapshotAt = now;
         room.snapshotSeq += 1;
         const rawSnap = engine.getSnapshot(false);

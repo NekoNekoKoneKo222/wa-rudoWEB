@@ -20,6 +20,8 @@ export class SoundEngine {
   private bgmPlaying = false;
   private colorLevel = 0;
   private overcolor = false;
+  private lastLayerLevel = -999;
+  private lastLayerOvercolor = false;
   private bgmVol = 0.45;
   private sfxVol = 0.72;
   private muted = false;
@@ -82,13 +84,23 @@ export class SoundEngine {
   private syncVolumes(): void {
     if (!this.ctx || !this.masterGain || !this.bgmGain || !this.sfxGain) return;
     const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.04);
+    this.bgmGain.gain.cancelScheduledValues(now);
     this.bgmGain.gain.setTargetAtTime(this.bgmVol * 0.42, now, 0.08);
+    this.sfxGain.gain.cancelScheduledValues(now);
     this.sfxGain.gain.setTargetAtTime(this.sfxVol * 0.6, now, 0.04);
+    this.lastLayerLevel = -999;
     this.syncLayers();
   }
 
   public setColorState(level: number, overcolor: boolean): void {
+    // Only schedule Web Audio updates when state meaningfully changes (prevents 540 AudioParam events/sec)
+    if (Math.abs(level - this.lastLayerLevel) < 1.5 && overcolor === this.lastLayerOvercolor) {
+      this.colorLevel = level;
+      this.overcolor = overcolor;
+      return;
+    }
     this.colorLevel = level;
     this.overcolor = overcolor;
     this.syncLayers();
@@ -96,6 +108,8 @@ export class SoundEngine {
 
   private syncLayers(): void {
     if (!this.ctx || this.layerGains.length < 6) return;
+    this.lastLayerLevel = this.colorLevel;
+    this.lastLayerOvercolor = this.overcolor;
     const now = this.ctx.currentTime;
     const c = this.colorLevel;
     const targets = [
@@ -107,6 +121,7 @@ export class SoundEngine {
       this.overcolor ? 0.55 : 0, // L5: OVERCOLOR urgent arp
     ];
     for (let i = 0; i < 6; i += 1) {
+      this.layerGains[i].gain.cancelScheduledValues(now);
       this.layerGains[i].gain.setTargetAtTime(targets[i], now, 0.35);
     }
   }

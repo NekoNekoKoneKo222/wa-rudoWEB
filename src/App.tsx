@@ -72,6 +72,8 @@ export default function App() {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
+  const lastAccentRef = useRef('#111113');
+
   useEffect(() => {
     const mq = window.matchMedia('(pointer: coarse)');
     const handler = () => setIsCoarse(detectTouchDevice());
@@ -106,13 +108,10 @@ export default function App() {
       },
       onHudChange: (nextHud) => {
         setHud(nextHud);
-        if (nextHud) {
-          document.documentElement.style.setProperty(
-            '--chaos-accent',
-            getHudAccent(nextHud.colorLevel, nextHud.overcolor),
-          );
-        } else {
-          document.documentElement.style.setProperty('--chaos-accent', '#111113');
+        const nextAccent = nextHud ? getHudAccent(nextHud.colorLevel, nextHud.overcolor) : '#111113';
+        if (nextAccent !== lastAccentRef.current) {
+          lastAccentRef.current = nextAccent;
+          document.documentElement.style.setProperty('--chaos-accent', nextAccent);
         }
       },
       onMatchFinished: (snap, pid, replayAvailable) => {

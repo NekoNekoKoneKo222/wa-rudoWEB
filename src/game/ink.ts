@@ -361,6 +361,11 @@ export class InkSystem {
     }
   }
 
+  public hasSplatsOnPlatform(platformId: string): boolean {
+    const bucket = this.splatsByPlatform.get(platformId);
+    return Boolean(bucket && bucket.length > 0);
+  }
+
   public renderSplatsOnPlatform(ctx: CanvasRenderingContext2D, plat: PlatformSnapshot, inkMix: number): void {
     const bucket = this.splatsByPlatform.get(plat.id);
     if (!bucket || bucket.length === 0) return;

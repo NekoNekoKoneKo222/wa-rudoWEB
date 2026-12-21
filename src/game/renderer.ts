@@ -958,29 +958,35 @@ export class GameRenderer {
         ctx.strokeRect(x, -hh + 22, 42, 28);
       }
     } else if (this.preset.wobbleLines && p.h >= 40) {
-      // Subtle diagonal ink hatching
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(-hw + 2, -hh + 10, p.w - 4, p.h - 12);
-      ctx.clip();
+      // Subtle diagonal ink hatching (clamped geometrically — no clip mask needed!)
       ctx.strokeStyle = 'rgba(255,255,255,0.12)';
       ctx.lineWidth = 1.4;
-      for (let x = -hw - p.h; x < hw + p.h; x += 18) {
-        ctx.beginPath();
-        ctx.moveTo(x, hh);
-        ctx.lineTo(x + p.h, -hh);
-        ctx.stroke();
+      ctx.beginPath();
+      const pad = 4;
+      const minX = -hw + pad;
+      const maxX = hw - pad;
+      const minY = -hh + 10;
+      const maxY = hh - pad;
+      const spanY = maxY - minY;
+      for (let x = minX; x < maxX; x += 22) {
+        const x1 = x;
+        const x2 = Math.min(maxX, x + spanY * 0.75);
+        const y2 = minY + (x2 - x1) / 0.75;
+        ctx.moveTo(x1, maxY);
+        ctx.lineTo(x2, maxY - (y2 - minY));
       }
-      ctx.restore();
+      ctx.stroke();
     }
 
-    // Clipped persistent ink splats on platform
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(-hw, -hh, p.w, p.h);
-    ctx.clip();
-    ink.renderSplatsOnPlatform(ctx, p, inkMix);
-    ctx.restore();
+    // Clipped persistent ink splats on platform (skip clip mask entirely when platform has no splats!)
+    if (ink.hasSplatsOnPlatform(p.id)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-hw, -hh, p.w, p.h);
+      ctx.clip();
+      ink.renderSplatsOnPlatform(ctx, p, inkMix);
+      ctx.restore();
+    }
 
     // Crumble crack overlay in OVERCOLOR
     if ((p.crumbling ?? 0) > 0) {
@@ -1031,21 +1037,27 @@ export class GameRenderer {
       ctx.translate(-torso.x, -torso.y);
     }
 
-    // Draw limb capsule helper
+    // Draw limb capsule helper (fast path skips roundRect tessellation except on ULTRA)
+    const fastLimbs = this.preset.maxDpr < 2.0;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.6;
     const drawCapsule = (pt: typeof torso, fill: string, extraW = 0) => {
       ctx.save();
       ctx.translate(pt.x, pt.y);
       ctx.rotate(pt.a);
       const w = pt.w + extraW;
       const h = pt.h;
-      const rad = Math.min(w, h) * 0.46;
       ctx.fillStyle = fill;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.roundRect(-w / 2, -h / 2, w, h, rad);
-      ctx.fill();
-      ctx.stroke();
+      if (fastLimbs) {
+        ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+        ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+      } else {
+        const rad = Math.min(w, h) * 0.46;
+        ctx.beginPath();
+        ctx.roundRect(-w * 0.5, -h * 0.5, w, h, rad);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     };
 

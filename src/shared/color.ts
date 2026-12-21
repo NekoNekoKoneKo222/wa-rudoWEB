@@ -40,7 +40,12 @@ export function computeColorMixes(colorLevel: number): ColorMixes {
   };
 }
 
+const rgbCache = new Map<string, [number, number, number]>();
+const lerpCache = new Map<string, string>();
+
 export function hexToRgb(hex: string): [number, number, number] {
+  const cached = rgbCache.get(hex);
+  if (cached) return cached;
   const clean = hex.replace('#', '');
   const full =
     clean.length === 3
@@ -50,8 +55,11 @@ export function hexToRgb(hex: string): [number, number, number] {
           .join('')
       : clean;
   const num = Number.parseInt(full, 16);
-  if (Number.isNaN(num)) return [17, 17, 19];
-  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  const rgb: [number, number, number] = Number.isNaN(num)
+    ? [17, 17, 19]
+    : [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  if (rgbCache.size < 256) rgbCache.set(hex, rgb);
+  return rgb;
 }
 
 export function rgbToHex(r: number, g: number, b: number): string {
@@ -61,11 +69,19 @@ export function rgbToHex(r: number, g: number, b: number): string {
 
 export function lerpHex(hexA: string, hexB: string, t: number): string {
   const k = clamp(t, 0, 1);
-  if (k <= 0.001) return hexA;
-  if (k >= 0.999) return hexB;
+  if (k <= 0.005) return hexA;
+  if (k >= 0.995) return hexB;
+  const q = Math.round(k * 50);
+  const key = `${hexA}|${hexB}|${q}`;
+  const cached = lerpCache.get(key);
+  if (cached) return cached;
   const [r1, g1, b1] = hexToRgb(hexA);
   const [r2, g2, b2] = hexToRgb(hexB);
-  return rgbToHex(r1 + (r2 - r1) * k, g1 + (g2 - g1) * k, b1 + (b2 - b1) * k);
+  const kf = q / 50;
+  const out = rgbToHex(r1 + (r2 - r1) * kf, g1 + (g2 - g1) * kf, b1 + (b2 - b1) * kf);
+  if (lerpCache.size > 1500) lerpCache.clear();
+  lerpCache.set(key, out);
+  return out;
 }
 
 export function mixInkHex(hexA: string, hexB: string, ratio = 0.5): string {
