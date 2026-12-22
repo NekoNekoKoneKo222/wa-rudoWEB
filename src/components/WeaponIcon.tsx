@@ -363,6 +363,214 @@ export function WeaponIcon({
           <rect x="30" y="14" width="6" height="10" rx="2" fill={secondary} />
         </g>
       )}
+      {weaponId === 'SAVE_FILE' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinejoin="round">
+          <polygon points="10,8 33,8 38,13 38,40 10,40" fill={primary} />
+          <rect x="16" y="8" width="14" height="11" fill={secondary} />
+          <rect x="24" y="10" width="3" height="6" fill={stroke} stroke="none" />
+          <rect x="14" y="24" width="20" height="12" fill={secondary} />
+          <line x1="6" y1="18" x2="14" y2="18" stroke={colored ? '#06B6D4' : stroke} strokeWidth="2" />
+          <line x1="34" y1="30" x2="42" y2="30" stroke={colored ? '#F43F5E' : stroke} strokeWidth="2" />
+        </g>
+      )}
+      {weaponId === 'PAUSE' && (
+        <g stroke={stroke} strokeWidth="2.6" strokeLinejoin="round">
+          <rect x="13" y="6" width="22" height="36" rx="5" fill={secondary} />
+          <rect x="18" y="13" width="4.5" height="14" fill={primary} />
+          <rect x="25.5" y="13" width="4.5" height="14" fill={primary} />
+          <circle cx="24" cy="34" r="3" fill={primary} />
+        </g>
+      )}
+      {weaponId === 'GAME_MASTER' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinejoin="round">
+          <rect x="7" y="10" width="34" height="28" rx="3" fill={primary} />
+          <rect x="11" y="14" width="26" height="14" fill={secondary} />
+          <polyline points="14,23 19,18 24,22 30,17 34,20" stroke={colored ? '#8B5CF6' : stroke} strokeWidth="2" fill="none" />
+          <circle cx="15" cy="33" r="2" fill={secondary} stroke="none" />
+          <circle cx="21" cy="33" r="2" fill={secondary} stroke="none" />
+          <rect x="27" y="31" width="8" height="4" fill={secondary} stroke="none" />
+        </g>
+      )}
+      {weaponId === 'BORDER' && (
+        <g stroke={stroke} strokeWidth="3.2" strokeLinejoin="round">
+          <rect x="8" y="8" width="32" height="32" fill="none" stroke={primary} />
+          <rect x="14" y="14" width="20" height="20" fill="none" stroke={stroke} strokeWidth="1.8" strokeDasharray="4 3" />
+          <line x1="5" y1="8" x2="12" y2="8" strokeWidth="3" />
+          <line x1="36" y1="40" x2="43" y2="40" strokeWidth="3" />
+        </g>
+      )}
+      {weaponId === 'NULL_CUBE' && (
+        <g stroke={primary} strokeWidth="2.4" strokeLinejoin="round" fill="none">
+          <polygon points="24,8 38,16 38,32 24,40 10,32 10,16" strokeDasharray="4 2.5" />
+          <polyline points="10,16 24,24 38,16" strokeDasharray="3 2" />
+          <line x1="24" y1="24" x2="24" y2="40" strokeDasharray="3 2" />
+          <line x1="15" y1="15" x2="33" y2="33" stroke={stroke} strokeWidth="2.2" />
+        </g>
+      )}
+      {weaponId === 'PATCH_NOTE' && (
+        <g stroke={stroke} strokeWidth="2.4" strokeLinejoin="round">
+          <rect x="10" y="7" width="28" height="34" rx="2" fill={secondary} />
+          <line x1="16" y1="16" x2="21" y2="16" stroke={colored ? '#10B981' : stroke} strokeWidth="3" />
+          <line x1="24" y1="16" x2="33" y2="16" strokeWidth="2" />
+          <line x1="16" y1="24" x2="21" y2="24" stroke={colored ? '#EF4444' : stroke} strokeWidth="3" />
+          <line x1="24" y1="24" x2="31" y2="24" strokeWidth="2" />
+          <line x1="16" y1="32" x2="21" y2="32" stroke={primary} strokeWidth="3" />
+          <line x1="24" y1="32" x2="33" y2="32" strokeWidth="2" />
+        </g>
+      )}
+      {weaponId === 'DIMENSION' && (
+        <g stroke={stroke} strokeWidth="2.4" strokeLinejoin="round">
+          <rect x="10" y="16" width="20" height="20" fill={primary} opacity="0.7" />
+          <rect x="18" y="10" width="20" height="20" fill={secondary} opacity="0.82" />
+          <line x1="10" y1="16" x2="18" y2="10" />
+          <line x1="30" y1="16" x2="38" y2="10" />
+          <line x1="10" y1="36" x2="18" y2="30" />
+          <line x1="30" y1="36" x2="38" y2="30" />
+        </g>
+      )}
+      {weaponId === 'INFINITY' && (
+        <g stroke={primary} strokeWidth="4.2" fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M24 24 C19 14 7 14 7 24 C7 34 19 34 24 24 C29 14 41 14 41 24 C41 34 29 34 24 24 Z" stroke={stroke} strokeWidth="6.4" />
+          <path d="M24 24 C19 14 7 14 7 24 C7 34 19 34 24 24 C29 14 41 14 41 24 C41 34 29 34 24 24 Z" />
+        </g>
+      )}
+      {weaponId === 'MOBIUS' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <ellipse cx="24" cy="24" rx="17" ry="10" transform="rotate(-18 24 24)" fill="none" stroke={primary} strokeWidth="5.5" />
+          <ellipse cx="24" cy="24" rx="17" ry="10" transform="rotate(18 24 24)" fill="none" stroke={colored ? '#06B6D4' : stroke} strokeWidth="3.2" />
+          <circle cx="24" cy="24" r="3.2" fill={secondary} />
+        </g>
+      )}
+      {weaponId === 'MINIWORLD' && (
+        <g stroke={stroke} strokeWidth="2.4" strokeLinejoin="round">
+          <rect x="8" y="10" width="32" height="28" rx="3" fill={secondary} />
+          <rect x="10" y="29" width="28" height="7" fill={primary} stroke="none" />
+          <polygon points="14,29 20,19 26,29" fill={primary} />
+          <circle cx="31" cy="18" r="3.5" fill={colored ? '#FACC15' : primary} />
+          <rect x="8" y="10" width="32" height="28" rx="3" fill="none" />
+        </g>
+      )}
+      {weaponId === 'TEXT_BOOK' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinejoin="round">
+          <rect x="8" y="12" width="32" height="24" rx="3" fill={primary} />
+          <rect x="12" y="16" width="24" height="16" fill={secondary} />
+          <line x1="17" y1="20" x2="31" y2="20" strokeWidth="2.8" />
+          <line x1="24" y1="20" x2="24" y2="29" strokeWidth="2.8" />
+        </g>
+      )}
+      {weaponId === 'COMMAND' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinejoin="round">
+          <rect x="8" y="8" width="32" height="32" rx="4" fill={primary} />
+          <polyline points="16,18 23,24 16,30" stroke={secondary} strokeWidth="3" fill="none" strokeLinecap="round" />
+          <line x1="25" y1="30" x2="33" y2="30" stroke={secondary} strokeWidth="3" strokeLinecap="round" />
+        </g>
+      )}
+      {weaponId === 'LOADING' && (
+        <g strokeLinecap="round">
+          <circle cx="24" cy="24" r="14" stroke={stroke} strokeWidth="4" opacity="0.2" fill="none" />
+          <path d="M24 10 A14 14 0 1 1 12 31" stroke={primary} strokeWidth="4.6" fill="none" />
+          <circle cx="24" cy="10" r="2.6" fill={stroke} />
+        </g>
+      )}
+      {weaponId === 'DISTORTION' && (
+        <g stroke={stroke} strokeWidth="2.4" fill="none">
+          <circle cx="24" cy="24" r="16" stroke={primary} strokeWidth="3" />
+          <ellipse cx="24" cy="24" rx="9" ry="15" />
+          <ellipse cx="24" cy="24" rx="15" ry="7" />
+          <circle cx="24" cy="24" r="3" fill={primary} stroke="none" />
+        </g>
+      )}
+      {weaponId === 'PARALLEL' && (
+        <g stroke={stroke} strokeWidth="2.4" strokeLinejoin="round">
+          <circle cx="17" cy="15" r="5" fill={stroke} />
+          <rect x="13" y="21" width="8" height="16" rx="2" fill={stroke} />
+          <circle cx="31" cy="15" r="5" fill={secondary} stroke={primary} />
+          <rect x="27" y="21" width="8" height="16" rx="2" fill={secondary} stroke={primary} strokeDasharray="3 2" />
+          <line x1="24" y1="8" x2="24" y2="40" strokeDasharray="3 3" strokeWidth="1.6" />
+        </g>
+      )}
+      {weaponId === 'OPPOSITE' && (
+        <g stroke={stroke} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="9" y="10" width="15" height="28" fill={stroke} />
+          <rect x="24" y="10" width="15" height="28" fill={secondary} />
+          <path d="M13 20 H34 L29 15" stroke={primary} strokeWidth="2.8" fill="none" />
+          <path d="M35 29 H14 L19 34" stroke={colored ? '#38BDF8' : stroke} strokeWidth="2.8" fill="none" />
+        </g>
+      )}
+      {weaponId === 'CAUSALITY' && (
+        <g strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="16" r="5.5" fill={secondary} stroke={stroke} strokeWidth="2.4" />
+          <circle cx="36" cy="32" r="5.5" fill={primary} stroke={stroke} strokeWidth="2.4" />
+          <path d="M17 18 C28 12 19 36 31 30" stroke={colored ? '#DC2626' : stroke} strokeWidth="3.2" fill="none" />
+        </g>
+      )}
+      {weaponId === 'POSSIBILITY' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <circle cx="11" cy="24" r="4" fill={primary} />
+          <path d="M15 24 L26 11 H37" stroke={colored ? '#2563EB' : stroke} />
+          <path d="M15 24 H37" stroke={primary} strokeWidth="3" />
+          <path d="M15 24 L26 37 H37" stroke={colored ? '#60A5FA' : stroke} />
+          <circle cx="38" cy="11" r="2.5" fill={secondary} />
+          <circle cx="38" cy="24" r="2.5" fill={primary} />
+          <circle cx="38" cy="37" r="2.5" fill={secondary} />
+        </g>
+      )}
+      {weaponId === 'NOTHING' && (
+        <g stroke={stroke} strokeWidth="2.5" fill="none">
+          <circle cx="24" cy="24" r="14" strokeDasharray="4 4" />
+          <line x1="14" y1="34" x2="34" y2="14" strokeWidth="2.8" />
+        </g>
+      )}
+      {weaponId === 'CHANCE' && (
+        <g stroke={stroke} strokeWidth="2.6" strokeLinejoin="round">
+          <rect x="9" y="9" width="30" height="30" rx="6" fill={secondary} />
+          <circle cx="17" cy="17" r="2.6" fill={primary} stroke="none" />
+          <circle cx="31" cy="17" r="2.6" fill={primary} stroke="none" />
+          <circle cx="24" cy="24" r="2.8" fill={stroke} stroke="none" />
+          <circle cx="17" cy="31" r="2.6" fill={primary} stroke="none" />
+          <circle cx="31" cy="31" r="2.6" fill={primary} stroke="none" />
+        </g>
+      )}
+      {weaponId === 'HEALTH_BAR' && (
+        <g stroke={stroke} strokeWidth="2.6" strokeLinejoin="round">
+          <rect x="6" y="17" width="36" height="14" rx="2" fill={secondary} />
+          <rect x="9" y="20" width="22" height="8" fill={colored ? '#22C55E' : primary} stroke="none" />
+          <line x1="31" y1="17" x2="31" y2="31" strokeWidth="2" />
+        </g>
+      )}
+      {weaponId === 'INVENTORY' && (
+        <g stroke={stroke} strokeWidth="2.3" strokeLinejoin="round">
+          <rect x="8" y="8" width="14" height="14" fill={primary} />
+          <rect x="26" y="8" width="14" height="14" fill={secondary} />
+          <rect x="8" y="26" width="14" height="14" fill={secondary} />
+          <rect x="26" y="26" width="14" height="14" fill={primary} opacity="0.65" />
+          <circle cx="15" cy="15" r="2.5" fill={secondary} stroke="none" />
+        </g>
+      )}
+      {weaponId === 'CAMERA_SHAKE' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round">
+          <rect x="13" y="15" width="22" height="18" rx="3" fill={primary} />
+          <circle cx="24" cy="24" r="5" fill={secondary} />
+          <path d="M9 17 L6 24 L9 31" fill="none" />
+          <path d="M39 17 L42 24 L39 31" fill="none" />
+        </g>
+      )}
+      {weaponId === 'RULEBOOK' && (
+        <g stroke={stroke} strokeWidth="2.5" strokeLinejoin="round">
+          <rect x="11" y="7" width="26" height="34" rx="2" fill={primary} />
+          <rect x="11" y="7" width="6" height="34" fill={stroke} />
+          <rect x="20" y="14" width="13" height="10" fill={secondary} />
+          <line x1="20" y1="30" x2="33" y2="30" stroke={secondary} strokeWidth="2.4" />
+        </g>
+      )}
+      {weaponId === 'COLOR_GOD' && (
+        <g stroke={stroke} strokeWidth="2.2" strokeLinejoin="round">
+          <polygon points="24,6 37,19 24,42 11,19" fill={colored ? '#F43F5E' : primary} />
+          <polygon points="24,6 37,19 24,22" fill={colored ? '#FACC15' : secondary} />
+          <polygon points="24,6 11,19 24,22" fill={colored ? '#38BDF8' : secondary} opacity="0.85" />
+          <polygon points="24,22 37,19 24,42" fill={colored ? '#A855F7' : primary} opacity="0.78" />
+        </g>
+      )}
       {mastery && (
         <rect x="2" y="2" width="44" height="44" stroke="#C99710" strokeWidth="2.2" />
       )}

@@ -45,6 +45,7 @@ import {
 import { isValidWeaponId } from './src/shared/weapons.ts';
 import { MAP_IDS, isValidMapId } from './src/shared/maps.ts';
 import { isValidAnomalyId } from './src/shared/anomalies.ts';
+import { sanitizeGlitchChain, sanitizeGlitchOption } from './src/shared/glitch.ts';
 import { GameEngine } from './src/shared/engine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -286,6 +287,25 @@ function toCompactSnapshot(raw: WorldSnapshot): Record<string, unknown> {
     if (f.puppetActive) compact.puppetActive = true;
     if (f.iceSlideMode) compact.iceSlideMode = true;
     if (f.glued) compact.glued = true;
+    if (f.glitchEnergy !== undefined) compact.glitchEnergy = f.glitchEnergy;
+    if (f.glitchMode) compact.glitchMode = f.glitchMode;
+    if (f.dimensionLayer) compact.dimensionLayer = f.dimensionLayer;
+    if (f.nullPart) compact.nullPart = f.nullPart;
+    if (f.loadingTimer) compact.loadingTimer = f.loadingTimer;
+    if (f.oppositeActive) compact.oppositeActive = true;
+    if (f.causalCount) compact.causalCount = f.causalCount;
+    if (f.ruleContract) compact.ruleContract = f.ruleContract;
+    if (f.saveReady) {
+      compact.saveReady = true;
+      compact.saveGhostX = f.saveGhostX;
+      compact.saveGhostY = f.saveGhostY;
+    }
+    if (f.inventoryCount) compact.inventoryCount = f.inventoryCount;
+    if (f.hpBarMode) compact.hpBarMode = f.hpBarMode;
+    if (f.hpBarScale !== undefined) compact.hpBarScale = f.hpBarScale;
+    if (f.colorGodColor) compact.colorGodColor = f.colorGodColor;
+    if (f.chanceLabel) compact.chanceLabel = f.chanceLabel;
+    if (f.patchSummary) compact.patchSummary = f.patchSummary;
     return compact;
   });
 
@@ -1040,6 +1060,8 @@ async function main(): Promise<void> {
           }));
         if (drawPoints.length < 2) drawPoints = undefined;
       }
+      const glitchOption = sanitizeGlitchOption(d.glitchOption);
+      const glitchChain = sanitizeGlitchChain(d.glitchChain);
       const input: FighterInput = {
         ...createEmptyInput(),
         moveX: typeof d.moveX === 'number' && Number.isFinite(d.moveX) ? Math.max(-1, Math.min(1, d.moveX)) : 0,
@@ -1053,6 +1075,8 @@ async function main(): Promise<void> {
         limp: Boolean(d.limp),
         interact: Boolean(d.interact),
         ...(drawPoints ? { drawPoints } : {}),
+        ...(glitchOption ? { glitchOption } : {}),
+        ...(glitchChain ? { glitchChain } : {}),
         seq: typeof d.seq === 'number' ? d.seq : undefined,
       };
       room.engine.setInput(meta.playerId, input);

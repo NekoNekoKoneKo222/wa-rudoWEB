@@ -3,6 +3,7 @@ import { MAPS_BY_ID } from '../shared/maps.ts';
 import { WORLD_HEIGHT, WORLD_WIDTH } from '../shared/types.ts';
 import type {
   FighterSnapshot,
+  GlitchZoneSnapshot,
   MapId,
   PlatformSnapshot,
   ProjectileSnapshot,
@@ -276,9 +277,10 @@ export class GameRenderer {
     const shiftX = this.attractOffset && viewW > 860 ? viewW * 0.14 : 0;
     let shakeX = 0;
     let shakeY = 0;
-    if (options?.shakeEnabled !== false && ink.shake > 0.2) {
-      shakeX = (Math.random() - 0.5) * ink.shake * 2;
-      shakeY = (Math.random() - 0.5) * ink.shake * 2;
+    if (options?.shakeEnabled !== false && (ink.shake > 0.2 || (snap.cameraShakeBurst ?? 0) > 0.02)) {
+      const glitchShake = (snap.cameraShakeBurst ?? 0) * 10;
+      shakeX = (Math.random() - 0.5) * (ink.shake * 2 + glitchShake);
+      shakeY = (Math.random() - 0.5) * (ink.shake * 2 + glitchShake);
     }
     ctx.translate(viewW * 0.5 + shiftX + shakeX, viewH * 0.5 + shakeY);
     ctx.scale(zoom, zoom);
@@ -440,6 +442,70 @@ export class GameRenderer {
       }
     }
 
+    // CHAOS GLITCH zones (GAME_MASTER, BORDER, INFINITY, MOBIUS, MINIWORLD, DISTORTION, NOTHING, TEXT_BOOK, COLOR_REWRITE, PAUSE_FIELD)
+    if (snap.glitchZones && snap.glitchZones.length > 0) {
+      for (const gz of snap.glitchZones) {
+        this.drawGlitchZone(ctx, gz, nowSec, mixes.weapon);
+      }
+    }
+
+    // CHAOS GLITCH prediction arcs (POSSIBILITY)
+    if (snap.predictionArcs && snap.predictionArcs.length > 0) {
+      for (const arc of snap.predictionArcs) {
+        if (arc.points.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = arc.selected ? lerpHex('#111113', arc.color, 0.9) : lerpHex('#52525B', arc.color, 0.45);
+        ctx.lineWidth = arc.selected ? 3.5 : 1.8;
+        ctx.globalAlpha = arc.selected ? 0.85 : 0.45;
+        ctx.setLineDash(arc.selected ? [] : [6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(arc.points[0].x, arc.points[0].y);
+        for (let i = 1; i < arc.points.length; i += 1) {
+          ctx.lineTo(arc.points[i].x, arc.points[i].y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
+    // CHAOS GLITCH links (CAUSALITY red thread)
+    if (snap.glitchLinks && snap.glitchLinks.length > 0) {
+      for (const link of snap.glitchLinks) {
+        ctx.save();
+        ctx.strokeStyle = link.color;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.82;
+        ctx.beginPath();
+        ctx.moveTo(link.x1, link.y1);
+        const mx = (link.x1 + link.x2) * 0.5;
+        const my = (link.y1 + link.y2) * 0.5 + Math.sin(nowSec * 9) * 14;
+        ctx.quadraticCurveTo(mx, my, link.x2, link.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // SAVE FILE ghost marker for fighters with active save state
+    for (const f of snap.fighters) {
+      if (f.saveReady && f.saveGhostX !== undefined && f.saveGhostY !== undefined) {
+        ctx.save();
+        ctx.translate(f.saveGhostX, f.saveGhostY);
+        ctx.strokeStyle = lerpHex('#111113', '#06B6D4', Math.max(0.4, mixes.weapon));
+        ctx.fillStyle = 'rgba(6,182,212,0.12)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(-14, -24, 28, 48);
+        ctx.fillRect(-14, -24, 28, 48);
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#06B6D4';
+        ctx.font = '700 9px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('SAVE', 0, -28);
+        ctx.restore();
+      }
+    }
+
     // Tethers (plunger / fishing / rubber rope / puppet / glue)
     for (const t of snap.tethers) {
       ctx.save();
@@ -545,6 +611,15 @@ export class GameRenderer {
     if (this.preset.paperGrain && this.paperPattern) {
       ctx.save();
       ctx.fillStyle = this.paperPattern;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.restore();
+    }
+
+    // COLOR GOD subtle world tint (low opacity, no strobing)
+    if (snap.colorGodWorldColor) {
+      ctx.save();
+      ctx.fillStyle = snap.colorGodWorldColor;
+      ctx.globalAlpha = 0.08;
       ctx.fillRect(0, 0, viewW, viewH);
       ctx.restore();
     }
@@ -1027,6 +1102,12 @@ export class GameRenderer {
 
     ctx.save();
     if (f.invuln && Math.sin(t * 36) > 0) ctx.globalAlpha = 0.72;
+    if (f.dimensionLayer === 1) {
+      ctx.globalAlpha *= 0.48;
+      ctx.translate(torso.x, torso.y);
+      ctx.scale(0.84, 0.84);
+      ctx.translate(-torso.x, -torso.y);
+    }
 
     // Visual-only squash & stretch pivoted at torso
     if (Math.abs(f.squash) > 0.01) {
@@ -1039,14 +1120,20 @@ export class GameRenderer {
 
     // Draw limb capsule helper (fast path skips roundRect tessellation except on ULTRA)
     const fastLimbs = this.preset.maxDpr < 2.0;
+    const nullPart = f.nullPart;
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2.6;
-    const drawCapsule = (pt: typeof torso, fill: string, extraW = 0) => {
+    const drawCapsule = (pt: typeof torso, fill: string, extraW = 0, partGroup?: 'ARMS' | 'LEGS' | 'TORSO') => {
+      const phased = nullPart === 'FULL' || (partGroup !== undefined && nullPart === partGroup);
       ctx.save();
       ctx.translate(pt.x, pt.y);
       ctx.rotate(pt.a);
       const w = pt.w + extraW;
       const h = pt.h;
+      if (phased) {
+        ctx.globalAlpha *= 0.34;
+        ctx.setLineDash([4, 3]);
+      }
       ctx.fillStyle = fill;
       if (fastLimbs) {
         ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
@@ -1062,14 +1149,14 @@ export class GameRenderer {
     };
 
     // Back limbs first
-    drawCapsule(ulL, baseBodyFill);
-    drawCapsule(llL, baseBodyFill);
-    drawCapsule(uaL, baseBodyFill);
-    drawCapsule(laL, baseBodyFill);
+    drawCapsule(ulL, baseBodyFill, 0, 'LEGS');
+    drawCapsule(llL, baseBodyFill, 0, 'LEGS');
+    drawCapsule(uaL, baseBodyFill, 0, 'ARMS');
+    drawCapsule(laL, baseBodyFill, 0, 'ARMS');
 
     // Core (pelvis + torso)
-    drawCapsule(pelvis, baseBodyFill);
-    drawCapsule(torso, coloredFill, 1.5);
+    drawCapsule(pelvis, baseBodyFill, 0, 'TORSO');
+    drawCapsule(torso, coloredFill, 1.5, 'TORSO');
 
     // Signature scarf/sash stripe across torso (clearly shows polarity & color!)
     ctx.save();
@@ -1085,10 +1172,10 @@ export class GameRenderer {
     ctx.restore();
 
     // Front limbs
-    drawCapsule(ulR, baseBodyFill);
-    drawCapsule(llR, baseBodyFill);
-    drawCapsule(uaR, baseBodyFill);
-    drawCapsule(laR, baseBodyFill);
+    drawCapsule(ulR, baseBodyFill, 0, 'LEGS');
+    drawCapsule(llR, baseBodyFill, 0, 'LEGS');
+    drawCapsule(uaR, baseBodyFill, 0, 'ARMS');
+    drawCapsule(laR, baseBodyFill, 0, 'ARMS');
 
     // Head
     const hr = head.r ?? head.w * 0.5;
@@ -1252,6 +1339,59 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('!', 0, 2);
+      ctx.restore();
+    }
+
+    // CHAOS GLITCH fighter overlays: LOADING spinner, OPPOSITE aura, RULEBOOK badge, CHANCE pop
+    if ((f.loadingTimer ?? 0) > 0) {
+      ctx.save();
+      ctx.translate(head.x, head.y - hr - 18);
+      ctx.strokeStyle = 'rgba(17,17,19,0.22)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = lerpHex('#111113', '#F59E0B', Math.max(0.45, fighterMix));
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, t * 7, t * 7 + Math.PI * 1.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (f.oppositeActive) {
+      ctx.save();
+      ctx.strokeStyle = lerpHex('#111113', '#9333EA', Math.max(0.45, fighterMix));
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(torso.x, torso.y, 46, -t * 3, -t * 3 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    if (f.ruleContract) {
+      ctx.save();
+      ctx.font = '700 9px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'center';
+      const label = f.ruleContract;
+      const bw = Math.max(36, label.length * 6.2 + 8);
+      ctx.fillStyle = '#111113';
+      ctx.fillRect(head.x - bw * 0.5, head.y - hr - 44, bw, 13);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillText(label, head.x, head.y - hr - 34);
+      ctx.restore();
+    }
+    if (f.chanceLabel) {
+      ctx.save();
+      ctx.font = '800 10px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'center';
+      const bw = Math.max(44, f.chanceLabel.length * 6.8 + 10);
+      ctx.fillStyle = '#F5F4EE';
+      ctx.strokeStyle = '#111113';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(head.x - bw * 0.5, head.y - hr - 58, bw, 15);
+      ctx.strokeRect(head.x - bw * 0.5, head.y - hr - 58, bw, 15);
+      ctx.fillStyle = '#D92638';
+      ctx.fillText(f.chanceLabel, head.x, head.y - hr - 47);
       ctx.restore();
     }
 
@@ -2139,6 +2279,249 @@ export class GameRenderer {
         }
         break;
       }
+      case 'SAVE_FILE':
+        ctx.fillRect(-hw + 3, -hh + 1, w.w - 6, w.h - 2);
+        ctx.strokeRect(-hw + 3, -hh + 1, w.w - 6, w.h - 2);
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-hw + 8, -hh + 2, w.w * 0.48, w.h * 0.36);
+        ctx.fillRect(-hw + 7, 2, w.w - 14, hh - 5);
+        break;
+      case 'PAUSE':
+        ctx.fillRect(-hw + 3, -hh + 2, w.w - 6, w.h - 4);
+        ctx.strokeRect(-hw + 3, -hh + 2, w.w - 6, w.h - 4);
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-6, -hh + 6, 4, w.h - 12);
+        ctx.fillRect(2, -hh + 6, 4, w.h - 12);
+        break;
+      case 'GAME_MASTER':
+        ctx.fillRect(-hw, -hh, w.w, w.h);
+        ctx.strokeRect(-hw, -hh, w.w, w.h);
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-hw + 4, -hh + 4, w.w - 8, w.h * 0.45);
+        ctx.fillStyle = fill;
+        ctx.fillRect(-hw + 6, -hh + 6, w.w * 0.35, 3);
+        break;
+      case 'BORDER':
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = fill;
+        ctx.strokeRect(-hw + 2, -hh + 2, w.w - 4, w.h - 4);
+        ctx.strokeStyle = '#111113';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-hw + 5, -hh + 5, w.w - 10, w.h - 10);
+        break;
+      case 'NULL_CUBE':
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 2.8;
+        ctx.strokeRect(-hh + 2, -hh + 2, w.h - 4, w.h - 4);
+        ctx.strokeRect(-hh + 6, -hh + 6, w.h - 12, w.h - 12);
+        ctx.setLineDash([]);
+        break;
+      case 'PATCH_NOTE':
+      case 'RULEBOOK':
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-hw + 2, -hh, w.w - 4, w.h);
+        ctx.strokeRect(-hw + 2, -hh, w.w - 4, w.h);
+        ctx.fillStyle = fill;
+        ctx.fillRect(-hw + 6, -hh + 5, w.w - 12, 3);
+        ctx.fillRect(-hw + 6, -2, w.w * 0.65, 2.5);
+        ctx.fillRect(-hw + 6, 4, w.w * 0.5, 2.5);
+        break;
+      case 'DIMENSION':
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.fillRect(-hh, -hh, w.h, w.h);
+        ctx.strokeRect(-hh, -hh, w.h, w.h);
+        ctx.rotate(Math.PI / 4);
+        ctx.strokeStyle = subFill;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-hh * 0.62, -hh * 0.62, w.h * 0.62, w.h * 0.62);
+        ctx.restore();
+        break;
+      case 'INFINITY':
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(-8, 0, 8, 0, Math.PI * 2);
+        ctx.arc(8, 0, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'MOBIUS':
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.ellipse(-6, 0, 9, 6, 0.35, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(6, 0, 9, 6, -0.35, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'MINIWORLD':
+        ctx.fillStyle = 'rgba(240,253,244,0.65)';
+        ctx.fillRect(-hw + 2, -hh + 2, w.w - 4, w.h - 4);
+        ctx.strokeRect(-hw + 2, -hh + 2, w.w - 4, w.h - 4);
+        ctx.fillStyle = fill;
+        ctx.fillRect(-hw + 6, 4, w.w - 12, 4);
+        ctx.beginPath();
+        ctx.arc(0, -3, 5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'TEXT_BOOK':
+        ctx.fillRect(-hw, -hh, w.w, w.h);
+        ctx.strokeRect(-hw, -hh, w.w, w.h);
+        ctx.fillStyle = subFill;
+        ctx.font = '900 10px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Aa', 0, 1);
+        break;
+      case 'COMMAND':
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(-hw, -hh, w.w, w.h);
+        ctx.strokeStyle = fill;
+        ctx.strokeRect(-hw, -hh, w.w, w.h);
+        ctx.fillStyle = '#22C55E';
+        ctx.font = '900 10px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('>_', 0, 1);
+        break;
+      case 'LOADING':
+        ctx.strokeStyle = 'rgba(17,17,19,0.25)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, hh - 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = fill;
+        ctx.beginPath();
+        ctx.arc(0, 0, hh - 2, t * 5, t * 5 + Math.PI * 1.15);
+        ctx.stroke();
+        break;
+      case 'DISTORTION':
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i <= 12; i += 1) {
+          const px = -hw + (i / 12) * w.w;
+          const py = Math.sin(i * 1.4 + t * 6) * (hh * 0.72);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        break;
+      case 'PARALLEL':
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(-hw + 2, -hh + 2, w.w * 0.58, w.h * 0.65);
+        ctx.globalAlpha = 0.65;
+        ctx.fillRect(-2, -2, w.w * 0.52, w.h * 0.58);
+        ctx.strokeRect(-2, -2, w.w * 0.52, w.h * 0.58);
+        break;
+      case 'OPPOSITE':
+        ctx.beginPath();
+        ctx.arc(0, 0, hh - 1, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, hh - 1, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.fillStyle = subFill;
+        ctx.fill();
+        break;
+      case 'CAUSALITY':
+        ctx.strokeStyle = lerpHex('#111113', '#DC2626', Math.max(0.5, weaponMix));
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-hw + 4, -hh + 4);
+        ctx.quadraticCurveTo(0, hh, hw - 4, -hh + 4);
+        ctx.stroke();
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(-hw + 4, -hh + 4, 4, 0, Math.PI * 2);
+        ctx.arc(hw - 4, -hh + 4, 4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'POSSIBILITY':
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 2.4;
+        for (const oy of [-8, 0, 8]) {
+          ctx.beginPath();
+          ctx.moveTo(-hw + 2, 0);
+          ctx.lineTo(hw - 6, oy);
+          ctx.stroke();
+          ctx.fillStyle = fill;
+          ctx.beginPath();
+          ctx.arc(hw - 4, oy, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      case 'NOTHING':
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, hh - 1, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        break;
+      case 'CHANCE':
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-hh + 1, -hh + 1, w.h - 2, w.h - 2);
+        ctx.strokeRect(-hh + 1, -hh + 1, w.h - 2, w.h - 2);
+        ctx.fillStyle = fill;
+        for (const [dx, dy] of [[-5, -5], [5, -5], [0, 0], [-5, 5], [5, 5]]) {
+          ctx.beginPath();
+          ctx.arc(dx, dy, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      case 'HEALTH_BAR':
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-hw, -6, w.w, 12);
+        ctx.strokeRect(-hw, -6, w.w, 12);
+        ctx.fillStyle = lerpHex('#111113', '#22C55E', Math.max(0.4, weaponMix));
+        ctx.fillRect(-hw + 2, -4, (w.w - 4) * 0.72, 8);
+        break;
+      case 'INVENTORY':
+        ctx.fillStyle = subFill;
+        ctx.fillRect(-hw, -hh, w.w, w.h);
+        ctx.strokeRect(-hw, -hh, w.w, w.h);
+        ctx.strokeStyle = fill;
+        ctx.lineWidth = 1.6;
+        for (let i = 1; i < 3; i += 1) {
+          const sx = -hw + (w.w / 3) * i;
+          ctx.beginPath();
+          ctx.moveTo(sx, -hh);
+          ctx.lineTo(sx, hh);
+          ctx.stroke();
+        }
+        break;
+      case 'CAMERA_SHAKE':
+        ctx.fillRect(-hw + 4, -hh + 4, w.w - 8, w.h - 8);
+        ctx.strokeRect(-hw + 4, -hh + 4, w.w - 8, w.h - 8);
+        ctx.fillStyle = subFill;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      case 'COLOR_GOD':
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(0, -hh - 2);
+        ctx.lineTo(hw * 0.65, hh);
+        ctx.lineTo(-hw * 0.65, hh);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(0, 2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        break;
       default:
         break;
     }
@@ -2227,6 +2610,103 @@ export class GameRenderer {
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+
+  private drawGlitchZone(
+    ctx: CanvasRenderingContext2D,
+    gz: GlitchZoneSnapshot,
+    t: number,
+    weaponMix: number,
+  ): void {
+    const col = lerpHex('#111113', gz.color, Math.max(0.35, weaponMix));
+    ctx.save();
+    ctx.translate(gz.x, gz.y);
+    if (gz.a) ctx.rotate(gz.a);
+    const alphaFade = Math.min(1, gz.life / Math.max(0.2, gz.maxLife * 0.25));
+    ctx.globalAlpha = 0.9 * alphaFade;
+
+    if (gz.kind === 'BORDER') {
+      ctx.fillStyle = '#111113';
+      ctx.fillRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+    } else if (gz.kind === 'TEXT_BOOK') {
+      ctx.fillStyle = '#F5F4EE';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.fillRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.strokeRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.fillStyle = col;
+      ctx.font = `900 ${Math.min(26, Math.max(12, gz.h * 0.55))}px "Archivo Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(gz.label ?? 'BAM!', 0, 1);
+    } else if (gz.kind === 'GAME_MASTER' || gz.kind === 'COLOR_REWRITE') {
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.14 * alphaFade;
+      ctx.fillRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.globalAlpha = 0.8 * alphaFade;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.setLineDash([]);
+      if (gz.label) {
+        ctx.fillStyle = col;
+        ctx.font = '800 11px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(gz.label, 0, -gz.h * 0.5 + 14);
+      }
+    } else if (gz.kind === 'INFINITY' || gz.kind === 'MOBIUS' || gz.kind === 'MINIWORLD') {
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.1 * alphaFade;
+      ctx.fillRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.globalAlpha = 0.85 * alphaFade;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.beginPath();
+      ctx.moveTo(-gz.w * 0.5 + 4, -gz.h * 0.5 + 10);
+      ctx.lineTo(-gz.w * 0.5 + 4, gz.h * 0.5 - 10);
+      ctx.moveTo(gz.w * 0.5 - 4, -gz.h * 0.5 + 10);
+      ctx.lineTo(gz.w * 0.5 - 4, gz.h * 0.5 - 10);
+      ctx.stroke();
+      if (gz.label) {
+        ctx.fillStyle = col;
+        ctx.font = '800 11px "IBM Plex Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(gz.label, 0, -gz.h * 0.5 - 6);
+      }
+    } else if (gz.kind === 'DISTORTION') {
+      const r = Math.max(gz.w, gz.h) * 0.5;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 3; i += 1) {
+        const rr = r * (0.4 + 0.25 * i + 0.08 * Math.sin(t * 7 + i));
+        ctx.beginPath();
+        ctx.arc(0, 0, rr, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (gz.kind === 'NOTHING') {
+      const r = Math.max(gz.w, gz.h) * 0.5;
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.strokeStyle = '#111113';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (gz.kind === 'PAUSE_FIELD') {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 4;
+      ctx.setLineDash([12, 8]);
+      ctx.strokeRect(-gz.w * 0.5, -gz.h * 0.5, gz.w, gz.h);
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 }

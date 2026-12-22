@@ -79,6 +79,41 @@ import {
   TimeFreezeManager,
 } from './physicsModifiers.ts';
 import type { GravitySource, TimedStatus } from './physicsModifiers.ts';
+import {
+  CHANCE_EVENTS,
+  CHANCE_EVENT_LABELS,
+  COLOR_GOD_COLORS,
+  COLOR_GOD_HEX,
+  COMMAND_COST,
+  COMMAND_LIST,
+  GAME_MASTER_LABELS,
+  GAME_MASTER_MODES,
+  GLITCH_CAPS,
+  PARTIAL_NULL_PARTS,
+  PATCH_STATS,
+  PATCH_STAT_LABELS,
+  RULE_CONTRACTS,
+  TEXT_WORDS,
+  getDefaultGlitchOption,
+  sanitizeGlitchChain,
+  sanitizeGlitchOption,
+} from './glitch.ts';
+import type {
+  ChanceEventId,
+  ColorGodColor,
+  CommandId,
+  GameMasterMode,
+  NullPartMode,
+  PatchStat,
+  RuleContractId,
+  TextWord,
+} from './glitch.ts';
+import type {
+  GlitchLinkSnapshot,
+  GlitchZoneKind,
+  GlitchZoneSnapshot,
+  PredictionArcSnapshot,
+} from './types.ts';
 
 const { Engine, World, Bodies, Body, Composite, Constraint, Events, Vector } = Matter;
 
@@ -196,6 +231,89 @@ interface InternalClone {
   facing: 1 | -1;
 }
 
+interface SavedBodyState {
+  x: number;
+  y: number;
+  a: number;
+  vx: number;
+  vy: number;
+  av: number;
+}
+
+interface SavedWorldObj {
+  kind: 'weapon' | 'projectile';
+  id: string;
+  state: SavedBodyState;
+}
+
+interface SavedFighterState {
+  ttl: number;
+  torsoX: number;
+  torsoY: number;
+  parts: Record<BodyPartName, SavedBodyState>;
+  worldObjs: SavedWorldObj[];
+}
+
+interface InternalGlitchZone {
+  id: string;
+  kind: GlitchZoneKind;
+  ownerId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  a: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  label?: string;
+  sub?: string;
+  sub2?: string;
+  awakened: boolean;
+  body?: Matter.Body;
+  extraBody?: Matter.Body;
+  moveVx?: number;
+  moveVy?: number;
+  pulseAccum?: number;
+}
+
+interface InternalGlitchLink {
+  id: string;
+  ownerId: string;
+  targetId: string;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+interface InternalPredictionArc {
+  ownerId: string;
+  points: Array<{ x: number; y: number }>;
+  targetX: number;
+  targetY: number;
+  color: string;
+  selected: boolean;
+  life: number;
+}
+
+interface InventoryItem {
+  type: WeaponId;
+  skin: WeaponSkin;
+  durability: number;
+  maxDurability: number;
+  color: string;
+  projectileKind?: ProjectileKind;
+}
+
+interface PauseSavedWeapon {
+  id: string;
+  vx: number;
+  vy: number;
+  av: number;
+  impX: number;
+  impY: number;
+}
+
 export interface InternalFighter {
   id: string;
   name: string;
@@ -270,6 +388,7 @@ export interface InternalFighter {
   rightSwingCd: number;
   leftAttackBuffer: number;
   rightAttackBuffer: number;
+  lungeGrabTimer: number;
   grabL: { constraint: Matter.Constraint; targetFighterId: string | null; timer: number } | null;
   grabR: { constraint: Matter.Constraint; targetFighterId: string | null; timer: number } | null;
   prevInput: FighterInput;
@@ -318,6 +437,33 @@ export interface InternalFighter {
   puppetActive: boolean;
   appliedGravX: number;
   appliedGravY: number;
+  // CHAOS GLITCH UPDATE fields
+  glitchEnergy: number;
+  glitchMode: string;
+  saveState: SavedFighterState | null;
+  dimensionLayer: 0 | 1;
+  dimensionTimer: number;
+  nullPart: '' | 'ARMS' | 'LEGS' | 'TORSO' | 'FULL';
+  nullTimer: number;
+  loadingTimer: number;
+  loadingAwakened: boolean;
+  oppositeTimer: number;
+  oppositeReflectGuard: number;
+  patchMods: Array<{ stat: PatchStat; mul: number }>;
+  patchTimer: number;
+  patchSummary: string;
+  ruleContract: RuleContractId | null;
+  ruleContractTimer: number;
+  inventoryItems: InventoryItem[];
+  hpBarMode: 'SWORD' | 'SHIELD';
+  colorGodColor: ColorGodColor;
+  chanceLabel: string;
+  chanceLabelTimer: number;
+  parallelCloneId: string | null;
+  infinityLoopCount: number;
+  infinityLoopCd: number;
+  mobiusCd: number;
+  causalityDepth: number;
 }
 
 export interface InternalWeapon {
@@ -467,6 +613,20 @@ export class GameEngine {
   public iceZones: InternalIceZone[] = [];
   public timeZones: InternalTimeZone[] = [];
   public clones: InternalClone[] = [];
+  public glitchZones: InternalGlitchZone[] = [];
+  public glitchLinks: InternalGlitchLink[] = [];
+  public predictionArcs: InternalPredictionArc[] = [];
+  public globalPauseTimer = 0;
+  public globalPauseOwnerId: string | null = null;
+  public globalPauseAwakened = false;
+  private globalPauseSavedWeapons = new Map<string, PauseSavedWeapon>();
+  private globalPauseSavedProj = new Map<string, PauseSavedWeapon>();
+  public cameraShakeTimer = 0;
+  public cameraShakeOwnerId: string | null = null;
+  public cameraShakeAwakened = false;
+  private cameraShakePulseAccum = 0;
+  public colorGodWorldColor: ColorGodColor | null = null;
+  public colorGodWorldTimer = 0;
   public zippedPlats = new Map<string, { plat: InternalPlatform; timer: number; detached: boolean; origX: number; origY: number }>();
   public erasedPlats = new Map<string, { plat: InternalPlatform; timer: number }>();
   public labSettings: PhysicsLabSettings = {
@@ -744,6 +904,8 @@ export class GameEngine {
         }));
       if (drawPoints.length >= 2) f.pendingDrawPoints = drawPoints;
     }
+    const glitchOption = sanitizeGlitchOption(input.glitchOption);
+    const glitchChain = sanitizeGlitchChain(input.glitchChain);
     f.input = {
       moveX: clamp(Number.isFinite(input.moveX) ? input.moveX : 0, -1, 1),
       jump: Boolean(input.jump),
@@ -756,6 +918,8 @@ export class GameEngine {
       limp: Boolean(input.limp),
       interact: Boolean(input.interact),
       ...(drawPoints ? { drawPoints } : {}),
+      ...(glitchOption ? { glitchOption } : {}),
+      ...(glitchChain ? { glitchChain } : {}),
       seq: input.seq,
     };
   }
@@ -796,6 +960,20 @@ export class GameEngine {
     this.iceZones = [];
     this.timeZones = [];
     this.clones = [];
+    this.glitchZones = [];
+    this.glitchLinks = [];
+    this.predictionArcs = [];
+    this.globalPauseTimer = 0;
+    this.globalPauseOwnerId = null;
+    this.globalPauseAwakened = false;
+    this.globalPauseSavedWeapons.clear();
+    this.globalPauseSavedProj.clear();
+    this.cameraShakeTimer = 0;
+    this.cameraShakeOwnerId = null;
+    this.cameraShakeAwakened = false;
+    this.cameraShakePulseAccum = 0;
+    this.colorGodWorldColor = null;
+    this.colorGodWorldTimer = 0;
     this.zippedPlats.clear();
     this.erasedPlats.clear();
     this.bodyLookup.clear();
@@ -1209,6 +1387,7 @@ export class GameEngine {
       rightSwingCd: 0,
       leftAttackBuffer: 0,
       rightAttackBuffer: 0,
+      lungeGrabTimer: 0,
       grabL: null,
       grabR: null,
       prevInput: createEmptyInput(),
@@ -1256,6 +1435,32 @@ export class GameEngine {
       puppetActive: false,
       appliedGravX: 0,
       appliedGravY: 1,
+      glitchEnergy: GLITCH_CAPS.COMMAND_MAX_ENERGY,
+      glitchMode: getDefaultGlitchOption(p.weaponId) ?? '',
+      saveState: null,
+      dimensionLayer: 0,
+      dimensionTimer: 0,
+      nullPart: '',
+      nullTimer: 0,
+      loadingTimer: 0,
+      loadingAwakened: false,
+      oppositeTimer: 0,
+      oppositeReflectGuard: 0,
+      patchMods: [],
+      patchTimer: 0,
+      patchSummary: '',
+      ruleContract: null,
+      ruleContractTimer: 0,
+      inventoryItems: [],
+      hpBarMode: 'SWORD',
+      colorGodColor: 'WHITE',
+      chanceLabel: '',
+      chanceLabelTimer: 0,
+      parallelCloneId: null,
+      infinityLoopCount: 0,
+      infinityLoopCd: 0,
+      mobiusCd: 0,
+      causalityDepth: 0,
     };
 
     this.applyPolarityPhysics(fighter);
@@ -1293,6 +1498,26 @@ export class GameEngine {
     f.frozenTimer = 0;
     f.storedFreezeImpulse = { x: 0, y: 0 };
     f.statuses = [];
+    f.glitchEnergy = GLITCH_CAPS.COMMAND_MAX_ENERGY;
+    f.saveState = null;
+    f.dimensionLayer = 0;
+    f.dimensionTimer = 0;
+    f.nullPart = '';
+    f.nullTimer = 0;
+    f.loadingTimer = 0;
+    f.oppositeTimer = 0;
+    f.oppositeReflectGuard = 0;
+    f.patchMods = [];
+    f.patchTimer = 0;
+    f.patchSummary = '';
+    f.ruleContract = null;
+    f.ruleContractTimer = 0;
+    f.chanceLabel = '';
+    f.chanceLabelTimer = 0;
+    f.parallelCloneId = null;
+    f.infinityLoopCount = 0;
+    f.infinityLoopCd = 0;
+    f.mobiusCd = 0;
     this.releaseGrabs(f, false);
     this.detachSuction(f, 0);
     if (!f.heldWeaponId && f.chosenWeapon !== 'EMPTY_HAND') {
@@ -1592,13 +1817,15 @@ export class GameEngine {
         const speedA = Math.hypot(ba.velocity.x, ba.velocity.y);
         const speedB = Math.hypot(bb.velocity.x, bb.velocity.y);
         if (speedA > speedB && (isHandA || relSpeed > 10.5)) {
-          const dmg = (isHandA ? 7.5 : 4.5) * Math.min(2, relSpeed / 10);
+          const baseHandDmg = fa.chosenWeapon === 'EMPTY_HAND' && !fa.heldWeaponId ? 12 : 10.5;
+          const dmg = (isHandA ? baseHandDmg : 5.0) * Math.min(2, relSpeed / 10);
           const dir = Vector.normalise({ x: ba.velocity.x || fb.parts.torso.body.position.x - fa.parts.torso.body.position.x, y: ba.velocity.y - 2 });
-          this.applyHit(fb, fa, dmg, relSpeed * 0.72, dir, contact, isHandA ? 'punch' : 'fall');
+          this.applyHit(fb, fa, dmg, relSpeed * (isHandA ? 0.88 : 0.72), dir, contact, isHandA ? 'punch' : 'fall');
         } else if (speedB > speedA && (isHandB || relSpeed > 10.5)) {
-          const dmg = (isHandB ? 7.5 : 4.5) * Math.min(2, relSpeed / 10);
+          const baseHandDmg = fb.chosenWeapon === 'EMPTY_HAND' && !fb.heldWeaponId ? 12 : 10.5;
+          const dmg = (isHandB ? baseHandDmg : 5.0) * Math.min(2, relSpeed / 10);
           const dir = Vector.normalise({ x: bb.velocity.x || fa.parts.torso.body.position.x - fb.parts.torso.body.position.x, y: bb.velocity.y - 2 });
-          this.applyHit(fa, fb, dmg, relSpeed * 0.72, dir, contact, isHandB ? 'punch' : 'fall');
+          this.applyHit(fa, fb, dmg, relSpeed * (isHandB ? 0.88 : 0.72), dir, contact, isHandB ? 'punch' : 'fall');
         }
       }
       return;
@@ -1975,6 +2202,33 @@ export class GameEngine {
     if (this.tick - lastTick < 10) return false; // 166ms invuln per attacker prevents double-limb hits
     victim.lastHitTickBySource.set(srcKey, this.tick);
 
+    // DIMENSION layer isolation: different layers cannot collide/attack each other
+    if (attacker && attacker.id !== victim.id && attacker.dimensionLayer !== victim.dimensionLayer) {
+      return false;
+    }
+
+    // NULL_CUBE phasing: FULL or TORSO null ignores direct hits
+    if (victim.nullTimer > 0 && (victim.nullPart === 'FULL' || victim.nullPart === 'TORSO')) {
+      return false;
+    }
+
+    // OPPOSITE reflection (with anti-infinite-reflection guard!)
+    if (
+      victim.oppositeTimer > 0 &&
+      victim.oppositeReflectGuard <= 0 &&
+      attacker &&
+      attacker.id !== victim.id &&
+      attacker.oppositeReflectGuard <= 0
+    ) {
+      victim.oppositeReflectGuard = 0.45;
+      victim.oppositeTimer = 0;
+      const flipped = { x: -dir.x, y: -dir.y };
+      this.applyHit(attacker, victim, rawDamage * 0.72, rawKnockback * 1.15, flipped, contact, 'spring', '#9333EA');
+      this.emit({ type: 'shock', x: r1(contact.x), y: r1(contact.y), r: 64, color: '#9333EA' });
+      this.emit({ type: 'hit', x: r1(contact.x), y: r1(contact.y), intensity: 1.0, word: 'FLIP!', color: '#9333EA' });
+      return true;
+    }
+
     // Mirror reflection
     if (victim.mirrorTimer > 0 && attacker && attacker.id !== victim.id) {
       const amp = this.isAwakened() ? 1.4 : 1.1;
@@ -1988,6 +2242,36 @@ export class GameEngine {
     if (victim.polarity === 'BLACK') kbMul *= 0.78;
     else kbMul *= 1.16;
     if (attacker && attacker.polarity === 'BLACK') kbMul *= 1.14;
+
+    // HEALTH_BAR dynamic HP scaling (sword & shield)
+    const attackerHeld = attacker?.heldWeaponId ? this.weapons.get(attacker.heldWeaponId) : null;
+    const victimHeld = victim.heldWeaponId ? this.weapons.get(victim.heldWeaponId) : null;
+    if (attackerHeld?.type === 'HEALTH_BAR' && attacker) {
+      const hpRatio = clamp(attacker.hp / Math.max(1, attacker.maxHp), 0.15, 1);
+      if (this.isAwakened()) {
+        dmgMul *= 1.05 + (1 - hpRatio) * 0.5;
+        kbMul *= 1.08 + (1 - hpRatio) * 0.4;
+      } else {
+        dmgMul *= 0.65 + hpRatio * 0.55;
+        kbMul *= 0.75 + hpRatio * 0.4;
+      }
+    }
+    if (victimHeld?.type === 'HEALTH_BAR' && victim.hpBarMode === 'SHIELD') {
+      dmgMul *= this.isAwakened() ? 0.48 : 0.65;
+      kbMul *= this.isAwakened() ? 0.52 : 0.68;
+      if (this.isAwakened() && attacker && attacker.id !== victim.id) {
+        this.applyImpulseToFighter(attacker, -dir.x * rawKnockback * 0.45, -2.5);
+      }
+    }
+
+    // RULEBOOK temporary contract modifiers (never alters match win rules)
+    if (victim.ruleContract === 'FRAGILE') {
+      dmgMul *= 1.35;
+      kbMul *= 1.35;
+    } else if (victim.ruleContract === 'ONE_LIFE') {
+      dmgMul *= 1.85;
+      kbMul *= 1.5;
+    }
 
     if (victim.shieldTimer > 0) {
       dmgMul *= 0.32;
@@ -2110,6 +2394,28 @@ export class GameEngine {
     this.emit({ type: 'sound', name: sound, volume: clamp(0.35 + totalKb * 0.03, 0.35, 0.9) });
     this.addColor(1.4 + damage * 0.07, attacker?.id ?? victim.id, 'hit', 420);
 
+    // CAUSALITY red-thread propagation (with anti-infinite-loop depth guard!)
+    if (victim.causalityDepth === 0 && this.glitchLinks.length > 0) {
+      victim.causalityDepth = 1;
+      const linked = this.glitchLinks.filter((l) => l.ownerId === victim.id || l.targetId === victim.id);
+      for (const link of linked) {
+        const otherId = link.ownerId === victim.id ? link.targetId : link.ownerId;
+        const other = this.fighters.get(otherId);
+        if (!other || !other.alive || other.id === victim.id || other.causalityDepth > 0) continue;
+        const dist = Math.hypot(
+          other.parts.torso.body.position.x - victim.parts.torso.body.position.x,
+          other.parts.torso.body.position.y - victim.parts.torso.body.position.y,
+        );
+        const falloff = clamp(1 - dist / 950, 0.32, 1.0);
+        other.causalityDepth = 1;
+        this.applyImpulseToFighter(other, nx * totalKb * 0.52 * falloff, (ny * totalKb - 1.0) * 0.45 * falloff);
+        other.impact = clamp(other.impact + impactGain * 0.35 * falloff, 0, MAX_IMPACT);
+        this.emit({ type: 'shock', x: r1(other.parts.torso.body.position.x), y: r1(other.parts.torso.body.position.y), r: 36, color: '#DC2626' });
+        other.causalityDepth = 0;
+      }
+      victim.causalityDepth = 0;
+    }
+
     if (victim.hp <= 0) {
       this.koFighter(victim);
     }
@@ -2209,6 +2515,15 @@ export class GameEngine {
 
     // Clear non-shared portals belonging to victim
     this.portals = this.portals.filter((pt) => pt.ownerId !== victim.id || pt.shared);
+
+    // CHAOS GLITCH cleanup on KO
+    this.glitchLinks = this.glitchLinks.filter((l) => l.ownerId !== victim.id && l.targetId !== victim.id);
+    this.predictionArcs = this.predictionArcs.filter((a) => a.ownerId !== victim.id);
+    victim.saveState = null;
+    victim.parallelCloneId = null;
+    if (this.globalPauseOwnerId === victim.id && this.globalPauseTimer > 0) {
+      this.endGlobalPause();
+    }
 
     if (victim.lastAttackerId && this.elapsedMs - victim.lastAttackerTime < 6500) {
       const killer = this.fighters.get(victim.lastAttackerId);
@@ -2320,7 +2635,7 @@ export class GameEngine {
       }
     }
 
-    // Update weapons & tethers & projectiles & v1.1 physics world systems
+    // Update weapons & tethers & projectiles & v1.1 + CHAOS GLITCH world systems
     this.updateWeapons(scaledDtSec);
     this.updateTethers(scaledDtSec);
     this.updateProjectiles(scaledDtSec);
@@ -2332,8 +2647,8 @@ export class GameEngine {
     // Post-step velocity clamps, joint separation guard, and OOB checks
     for (const f of aliveFighters) {
       if (!f.alive) continue;
-      if (f.frozenTimer > 0) {
-        // Hold frozen velocity strictly at zero so target remains suspended cleanly
+      if (f.frozenTimer > 0 || (this.globalPauseTimer > 0 && f.id !== this.globalPauseOwnerId)) {
+        // Hold frozen / PAUSE-stopped velocity strictly at zero so target remains suspended cleanly
         for (const pn of BODY_PART_NAMES) {
           Body.setVelocity(f.parts[pn].body, { x: 0, y: 0 });
           Body.setAngularVelocity(f.parts[pn].body, 0);
@@ -3043,6 +3358,13 @@ export class GameEngine {
     if (f.abilityCd > 0) f.abilityCd = Math.max(0, f.abilityCd - dt);
     if (this.mode === 'TRAINING' && this.labSettings.cooldownsDisabled) f.abilityCd = 0;
     if (f.portalCd > 0) f.portalCd = Math.max(0, f.portalCd - dt);
+    if (f.lungeGrabTimer > 0) {
+      f.lungeGrabTimer = Math.max(0, f.lungeGrabTimer - dt);
+      if (!f.heldWeaponId && !f.grabL && !f.grabR && f.stunTimer <= 0) {
+        this.tryGrab(f, 'L', aliveFighters);
+        if (!f.grabL) this.tryGrab(f, 'R', aliveFighters);
+      }
+    }
     if (f.gravTimer > 0) {
       f.gravTimer = Math.max(0, f.gravTimer - dt);
       if (f.gravTimer === 0 && f.gravActive) {
@@ -3062,6 +3384,70 @@ export class GameEngine {
       }
     }
     f.statuses = StatusEffectManager.tickList(f.statuses, dt);
+
+    // CHAOS GLITCH fighter timers & energy regen
+    if (inp.glitchOption) {
+      f.glitchMode = inp.glitchOption;
+    }
+    if (f.glitchEnergy < GLITCH_CAPS.COMMAND_MAX_ENERGY) {
+      f.glitchEnergy = Math.min(GLITCH_CAPS.COMMAND_MAX_ENERGY, f.glitchEnergy + GLITCH_CAPS.COMMAND_REGEN_PER_SEC * dt);
+    }
+    if (f.saveState) {
+      f.saveState.ttl -= dt;
+      if (f.saveState.ttl <= 0) f.saveState = null;
+    }
+    if (f.dimensionTimer > 0) {
+      f.dimensionTimer = Math.max(0, f.dimensionTimer - dt);
+      if (f.dimensionTimer === 0) {
+        f.dimensionLayer = 0;
+        this.applyNullCollisionMask(f);
+      }
+    }
+    if (f.nullTimer > 0) {
+      f.nullTimer = Math.max(0, f.nullTimer - dt);
+      if (f.nullTimer === 0) {
+        f.nullPart = '';
+        this.applyNullCollisionMask(f);
+        this.ensureNotBuriedInTerrain(f);
+      }
+    }
+    if (f.oppositeTimer > 0) f.oppositeTimer = Math.max(0, f.oppositeTimer - dt);
+    if (f.oppositeReflectGuard > 0) f.oppositeReflectGuard = Math.max(0, f.oppositeReflectGuard - dt);
+    if (f.patchTimer > 0) {
+      f.patchTimer = Math.max(0, f.patchTimer - dt);
+      if (f.patchTimer === 0) {
+        f.patchMods = [];
+        f.patchSummary = '';
+      }
+    }
+    if (f.ruleContractTimer > 0) {
+      f.ruleContractTimer = Math.max(0, f.ruleContractTimer - dt);
+      if (f.ruleContractTimer === 0) f.ruleContract = null;
+    }
+    if (f.chanceLabelTimer > 0) {
+      f.chanceLabelTimer = Math.max(0, f.chanceLabelTimer - dt);
+      if (f.chanceLabelTimer === 0) f.chanceLabel = '';
+    }
+    if (f.infinityLoopCd > 0) f.infinityLoopCd = Math.max(0, f.infinityLoopCd - dt);
+    if (f.mobiusCd > 0) f.mobiusCd = Math.max(0, f.mobiusCd - dt);
+    if (f.loadingTimer > 0) {
+      f.loadingTimer = Math.max(0, f.loadingTimer - dt);
+      const damp = f.loadingAwakened ? 0.25 : 0.45;
+      for (const pn of BODY_PART_NAMES) {
+        const b = f.parts[pn].body;
+        Body.setVelocity(b, { x: b.velocity.x * damp, y: b.velocity.y * damp });
+        Body.setAngularVelocity(b, b.angularVelocity * damp);
+      }
+      if (f.loadingTimer === 0 && f.loadingAwakened) {
+        f.loadingAwakened = false;
+        this.applyImpulseToFighter(f, -f.facing * 9, -6);
+      }
+      return;
+    }
+    if (this.globalPauseTimer > 0 && f.id !== this.globalPauseOwnerId) {
+      return;
+    }
+
     if (this.tethers.length > 0) {
       f.glued = this.tethers.some((t) => t.isGlueBond && (t.ownerId === f.id || t.targetFighterId === f.id));
       f.puppetActive = this.tethers.some((t) => t.kind === 'PUPPET' && t.targetFighterId === f.id);
@@ -3100,8 +3486,8 @@ export class GameEngine {
     // REMOTE inversion effect on controls (temporary, cleanly restored)
     const remoteInv = StatusEffectManager.has(f.statuses, 'REMOTE_INVERT');
     const remoteJumpInv = StatusEffectManager.has(f.statuses, 'REMOTE_JUMP');
-    const effMoveX = remoteInv ? -inp.moveX : inp.moveX;
-    const effJump = remoteJumpInv ? false : inp.jump;
+    const effMoveX = f.ruleContract === 'NO_WALK' ? 0 : remoteInv ? -inp.moveX : inp.moveX;
+    const effJump = f.ruleContract === 'NO_JUMP' || remoteJumpInv ? false : inp.jump;
     if (remoteJumpInv && inp.jump && !prev.jump && f.grounded) {
       this.applyImpulseToFighter(f, 0, 10 * (rev ? -1 : 1));
     }
@@ -3349,7 +3735,8 @@ export class GameEngine {
       }
       return;
     }
-    const postureMul = noBones
+    const patchJointMul = this.applyPatchModsToScale(f, 'JOINT');
+    const postureMul = (noBones
       ? 0.28
       : f.sittingTimer > 0
         ? 1.55
@@ -3357,10 +3744,11 @@ export class GameEngine {
           ? 1.25
           : heldW?.type === 'BONELESS' || f.wheelOn
             ? jointProf.postureMul
-            : 1.0;
+            : 1.0) * patchJointMul;
     const weightSlow = 1 - (heldW ? (heldW.type === 'STONE' && heldW.heavy ? 0.45 : heldDef.weight * 0.34) : 0);
     const massSpeedMul = f.massScale > 1.5 ? 0.72 : f.massScale < 0.5 ? 1.18 : 1.0;
-    const polSpeed = (f.polarity === 'WHITE' ? 1.18 : 0.88) * massSpeedMul;
+    const patchSpeedMul = this.applyPatchModsToScale(f, 'SPEED');
+    const polSpeed = (f.polarity === 'WHITE' ? 1.18 : 0.88) * massSpeedMul * patchSpeedMul;
     const polJump = (f.polarity === 'WHITE' ? 1.14 : 0.92) * (f.massScale > 1.8 ? 0.65 : f.massScale < 0.5 ? 1.32 : 1.0);
     const sitMul = f.sittingTimer > 0 ? 0.15 : 1.0;
     const suctionSpeedMul = suctionMid ? 1.14 : 1.0;
@@ -3555,7 +3943,7 @@ export class GameEngine {
       if (!f.grabL) {
         this.tryGrab(f, 'L', aliveFighters);
       }
-    } else if (f.grabL) {
+    } else if (f.grabL && f.lungeGrabTimer <= 0) {
       this.releaseGrabSide(f, 'L', true);
     }
 
@@ -3568,7 +3956,7 @@ export class GameEngine {
       if (!f.grabR && !heldW) {
         this.tryGrab(f, 'R', aliveFighters);
       }
-    } else if (f.grabR) {
+    } else if (f.grabR && f.lungeGrabTimer <= 0) {
       this.releaseGrabSide(f, 'R', true);
     }
 
@@ -3584,6 +3972,10 @@ export class GameEngine {
   }
 
   private performArmSwing(f: InternalFighter, side: 'L' | 'R'): void {
+    if (f.nullTimer > 0 && (f.nullPart === 'FULL' || f.nullPart === 'ARMS')) return;
+    if (f.ruleContract === 'EMPTY_HAND' && f.heldWeaponId) {
+      this.dropWeapon(f, 6);
+    }
     const hand = side === 'L' ? f.parts.lowerArmL.body : f.parts.lowerArmR.body;
     const heldW = side === 'R' && f.heldWeaponId ? this.weapons.get(f.heldWeaponId) ?? null : null;
     const ang = f.input.aimAngle;
@@ -3619,9 +4011,9 @@ export class GameEngine {
     this.addVelocityImpulse(hand, cx * power, sy * power * upSwingScale);
     let phantomLiftMomentum = Math.max(0, (hand.velocity.y - handPrevVy) * upY) * hand.mass;
 
-    // Horizontal micro-lunge only (never add vertical lift lunge on swing)
-    const baseLunge = isEmpty ? 2.6 : heldW.type === 'HAMMER' ? 2.2 : 2.9;
-    const lungeX = f.grounded ? baseLunge : baseLunge * 0.55;
+    // Horizontal step-in lunge (extra gap-close when unarmed so fists match weapon reach)
+    const baseLunge = isEmpty ? (f.chosenWeapon === 'EMPTY_HAND' ? 6.2 : 5.2) : heldW.type === 'HAMMER' ? 2.2 : 2.9;
+    const lungeX = f.grounded ? baseLunge : baseLunge * 0.58;
     this.addVelocityImpulse(f.parts.torso.body, cx * lungeX, 0);
 
     if (heldW) {
@@ -3637,7 +4029,48 @@ export class GameEngine {
       this.addVelocityImpulse(f.parts.torso.body, -cx * def.recoil * 36, -sy * def.recoil * vertRecoilMul);
       this.emit({ type: 'sound', name: 'wind', volume: 0.35, pitch: heldW.type === 'HAMMER' ? 0.72 : 1.15 });
     } else {
-      this.emit({ type: 'sound', name: 'wind', volume: 0.25, pitch: 1.35 });
+      // Extended unarmed air-palm strike so bare fists compete cleanly on reach against armed weapons
+      const isEmptyChosen = f.chosenWeapon === 'EMPTY_HAND';
+      const awakened = this.isAwakened();
+      const originX = f.parts.torso.body.position.x + cx * 24 * f.scale;
+      const originY = f.parts.torso.body.position.y + sy * 24 * f.scale;
+      const reach = (isEmptyChosen ? (awakened ? 132 : 114) : 104) * f.scale;
+      const coneHalfW = (isEmptyChosen ? 46 : 40) * f.scale;
+      let hitTarget: InternalFighter | null = null;
+      let bestDist = Infinity;
+      for (const other of this.fighters.values()) {
+        if (other.id === f.id || !other.alive) continue;
+        if (this.mode === 'TEAM' && other.team === f.team) continue;
+        const ot = other.parts.torso.body.position;
+        const dx = ot.x - originX;
+        const dy = ot.y - originY;
+        const proj = dx * cx + dy * sy;
+        if (proj < -12 || proj > reach) continue;
+        const perp = Math.abs(-dx * sy + dy * cx);
+        if (perp > coneHalfW) continue;
+        if (proj < bestDist) {
+          bestDist = proj;
+          hitTarget = other;
+        }
+      }
+      const waveDist = hitTarget ? Math.max(40, bestDist) : reach * 0.72;
+      const wx = originX + cx * waveDist;
+      const wy = originY + sy * waveDist;
+      this.emit({
+        type: 'shock',
+        x: r1(wx),
+        y: r1(wy),
+        r: isEmptyChosen ? (awakened ? 42 : 34) : 28,
+        color: this.colorLevel >= 25 ? f.color : '#111113',
+      });
+      if (hitTarget) {
+        const dmg = isEmptyChosen ? (awakened ? 13 : 11) : 9;
+        const kb = isEmptyChosen ? (awakened ? 11.5 : 9.6) : 8.4;
+        const hitDir = Vector.normalise({ x: cx, y: sy - 0.35 });
+        this.applyHit(hitTarget, f, dmg, kb, hitDir, { x: wx, y: wy }, 'punch', f.color);
+      } else {
+        this.emit({ type: 'sound', name: 'wind', volume: 0.28, pitch: 1.32 });
+      }
     }
 
     if (canWhiteAttackLift) {
@@ -3685,9 +4118,11 @@ export class GameEngine {
   }
 
   private tryGrab(f: InternalFighter, side: 'L' | 'R', aliveFighters: InternalFighter[]): void {
+    if (f.nullTimer > 0 && (f.nullPart === 'FULL' || f.nullPart === 'ARMS')) return;
     const hand = side === 'L' ? f.parts.lowerArmL.body : f.parts.lowerArmR.body;
-    const isEmptyBonus = !f.heldWeaponId && f.chosenWeapon === 'EMPTY_HAND';
-    const range = (isEmptyBonus ? (this.isAwakened() ? 72 : 58) : 48) * f.scale;
+    const isUnarmed = !f.heldWeaponId;
+    const isEmptyBonus = isUnarmed && f.chosenWeapon === 'EMPTY_HAND';
+    const range = (isEmptyBonus ? (this.isAwakened() ? 112 : 94) : isUnarmed ? 76 : 50) * f.scale;
 
     for (const other of aliveFighters) {
       if (other.id === f.id) continue;
@@ -4578,6 +5013,17 @@ export class GameEngine {
           }
           f.savedErasedPlatId = null;
         }
+        // Cross-weapon: ERASER removes nearby TEXT_BOOK glitch word blocks!
+        for (let i = this.glitchZones.length - 1; i >= 0; i -= 1) {
+          const gz = this.glitchZones[i];
+          if (gz.kind !== 'TEXT_BOOK') continue;
+          const d = Math.hypot(gz.x - (torso.position.x + cx * 110), gz.y - (torso.position.y + sy * 80));
+          if (d < (has75 ? 190 : 140)) {
+            this.removeGlitchZoneAt(i);
+            this.emit({ type: 'shock', x: r1(gz.x), y: r1(gz.y), r: 58, color: '#475569' });
+            this.emit({ type: 'sound', name: 'break', volume: 0.55, pitch: 1.4 });
+          }
+        }
         const hit = this.raycastSuctionSurface(f, torso.position.x, torso.position.y, cx, sy, 280, false);
         const targetPlat = hit?.plat ?? null;
         // Skip base critical floor (widest lowest platform with crumblePriority === 0 and not pencil)
@@ -4634,11 +5080,23 @@ export class GameEngine {
         break;
       }
       case 'EMPTY_HAND': {
-        // Lunge grab!
-        this.applyImpulseToFighter(f, cx * (awakened ? 14.5 : 11), sy * 8 - 2.5);
+        // Long gap-closing lunge grab with active catch window across the dash!
+        this.applyImpulseToFighter(f, cx * (awakened ? 20.5 : 16.5), sy * 5.5 - 2.2);
+        f.lungeGrabTimer = awakened ? 0.28 : 0.22;
         this.tryGrab(f, 'L', aliveFighters);
         this.tryGrab(f, 'R', aliveFighters);
-        this.emit({ type: 'sound', name: 'wind', volume: 0.65, pitch: 1.25 });
+        this.emit({
+          type: 'shock',
+          x: r1(torso.position.x),
+          y: r1(torso.position.y),
+          r: awakened ? 56 : 42,
+          color: this.colorLevel >= 25 ? f.color : '#111113',
+        });
+        this.emit({ type: 'sound', name: 'wind', volume: 0.75, pitch: 1.18 });
+        break;
+      }
+      default: {
+        this.triggerGlitchWeaponAbility(f, type, w, aliveFighters, awakened, cx, sy);
         break;
       }
     }
@@ -4672,6 +5130,1419 @@ export class GameEngine {
       const curIdx = inks.indexOf(f.paintInk);
       f.paintInk = inks[(curIdx + 1) % inks.length];
       this.emit({ type: 'sound', name: 'ink', volume: 0.45, pitch: 1.05 + (curIdx % 4) * 0.12 });
+    } else {
+      this.handleGlitchModeSwitch(f, heldW.type);
+    }
+  }
+
+  private applyPatchModsToScale(f: InternalFighter, stat: PatchStat): number {
+    if (f.patchTimer <= 0 || f.patchMods.length === 0) return 1.0;
+    let out = 1.0;
+    for (const m of f.patchMods) {
+      if (m.stat === stat) out *= m.mul;
+    }
+    return clamp(out, 0.4, 1.8);
+  }
+
+  private applyNullCollisionMask(f: InternalFighter): void {
+    const baseMask = this.getFighterMask(f.polarity);
+    const dimMask = f.dimensionLayer === 1 ? CAT_TERRAIN : baseMask;
+    const isFull = f.nullTimer > 0 && f.nullPart === 'FULL';
+    const isArms = f.nullTimer > 0 && f.nullPart === 'ARMS';
+    const isLegs = f.nullTimer > 0 && f.nullPart === 'LEGS';
+    const isTorso = f.nullTimer > 0 && f.nullPart === 'TORSO';
+    for (const pn of BODY_PART_NAMES) {
+      const b = f.parts[pn].body;
+      let m = dimMask;
+      if (isFull) m = 0;
+      else if (isArms && (pn === 'upperArmL' || pn === 'lowerArmL' || pn === 'upperArmR' || pn === 'lowerArmR')) m = 0;
+      else if (isLegs && (pn === 'upperLegL' || pn === 'lowerLegL' || pn === 'upperLegR' || pn === 'lowerLegR')) m = 0;
+      else if (isTorso && (pn === 'torso' || pn === 'pelvis')) m = CAT_TERRAIN;
+      b.collisionFilter.mask = m;
+    }
+    if (isFull && f.glued) {
+      // Cross-weapon: NULL_CUBE breaks GLUE bonds immediately!
+      this.tethers = this.tethers.filter((t) => {
+        if (t.isGlueBond && (t.ownerId === f.id || t.targetFighterId === f.id)) {
+          World.remove(this.engine.world, t.constraint);
+          return false;
+        }
+        return true;
+      });
+      f.glued = false;
+    }
+  }
+
+  private ensureNotBuriedInTerrain(f: InternalFighter): void {
+    const torso = f.parts.torso.body;
+    for (const p of this.platforms.values()) {
+      if (p.broken || p.kind === 'CRUSHER') continue;
+      const dx = Math.abs(torso.position.x - p.body.position.x);
+      const dy = Math.abs(torso.position.y - p.body.position.y);
+      if (dx < p.w * 0.5 + 14 && dy < p.h * 0.5 + 18) {
+        const liftY = p.body.position.y - p.h * 0.5 - 48;
+        const shiftY = liftY - torso.position.y;
+        for (const pn of BODY_PART_NAMES) {
+          const b = f.parts[pn].body;
+          Body.setPosition(b, { x: b.position.x, y: b.position.y + shiftY });
+        }
+        return;
+      }
+    }
+  }
+
+  private isSafeRestorePoint(x: number, y: number): boolean {
+    if (x < 90 || x > WORLD_WIDTH - 90 || y < 80 || y > WORLD_HEIGHT - 60) return false;
+    for (const p of this.platforms.values()) {
+      if (p.broken || p.kind === 'CRUSHER') continue;
+      if (Math.abs(x - p.body.position.x) < p.w * 0.5 + 12 && Math.abs(y - p.body.position.y) < p.h * 0.5 + 10) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private removeGlitchZoneAt(idx: number): void {
+    const z = this.glitchZones[idx];
+    if (!z) return;
+    if (z.body) {
+      this.bodyLookup.delete(z.body.id);
+      World.remove(this.engine.world, z.body);
+    }
+    if (z.extraBody) {
+      this.bodyLookup.delete(z.extraBody.id);
+      World.remove(this.engine.world, z.extraBody);
+    }
+    this.glitchZones.splice(idx, 1);
+  }
+
+  private endGlobalPause(): void {
+    this.globalPauseTimer = 0;
+    this.globalPauseOwnerId = null;
+    this.globalPauseAwakened = false;
+    for (const f of this.fighters.values()) {
+      if (!f.alive) continue;
+      if (f.frozenTimer > 0 && f.storedFreezeVel) {
+        // Leave CLOCK-frozen fighters alone
+      }
+    }
+    for (const rec of this.globalPauseSavedWeapons.values()) {
+      const w = this.weapons.get(rec.id);
+      if (w) {
+        Body.setVelocity(w.body, { x: clamp(rec.vx + rec.impX, -MAX_SPEED, MAX_SPEED), y: clamp(rec.vy + rec.impY, -MAX_SPEED, MAX_SPEED) });
+        Body.setAngularVelocity(w.body, clamp(rec.av, -MAX_ANG_VEL, MAX_ANG_VEL));
+      }
+    }
+    for (const rec of this.globalPauseSavedProj.values()) {
+      const pr = this.projectiles.get(rec.id);
+      if (pr) {
+        pr.vx = clamp(rec.vx + rec.impX, -MAX_SPEED, MAX_SPEED);
+        pr.vy = clamp(rec.vy + rec.impY, -MAX_SPEED, MAX_SPEED);
+        if (pr.body) Body.setVelocity(pr.body, { x: pr.vx, y: pr.vy });
+      }
+    }
+    this.globalPauseSavedWeapons.clear();
+    this.globalPauseSavedProj.clear();
+    for (let i = this.glitchZones.length - 1; i >= 0; i -= 1) {
+      if (this.glitchZones[i].kind === 'PAUSE_FIELD') this.removeGlitchZoneAt(i);
+    }
+  }
+
+  private handleGlitchModeSwitch(f: InternalFighter, type: WeaponId): void {
+    const cycle = <T extends string>(arr: readonly T[], cur: string): T => {
+      const idx = arr.indexOf(cur as T);
+      return arr[(idx + 1) % arr.length];
+    };
+    if (type === 'GAME_MASTER') {
+      f.glitchMode = cycle(GAME_MASTER_MODES, f.glitchMode);
+    } else if (type === 'PATCH_NOTE') {
+      const opts = [
+        ...PATCH_STATS.map((s) => `BUFF:${s}`),
+        ...PATCH_STATS.map((s) => `NERF:${s}`),
+      ];
+      f.glitchMode = cycle(opts, f.glitchMode);
+    } else if (type === 'TEXT_BOOK') {
+      f.glitchMode = cycle(TEXT_WORDS, f.glitchMode);
+    } else if (type === 'COMMAND') {
+      f.glitchMode = cycle(COMMAND_LIST, f.glitchMode);
+    } else if (type === 'RULEBOOK') {
+      f.glitchMode = cycle(RULE_CONTRACTS, f.glitchMode);
+    } else if (type === 'COLOR_GOD') {
+      const avail = this.isAwakened()
+        ? COLOR_GOD_COLORS
+        : ColorAwakeningManager.has75(this.colorLevel, this.overcolor)
+          ? COLOR_GOD_COLORS.slice(0, 6)
+          : ColorAwakeningManager.has50(this.colorLevel, this.overcolor)
+            ? COLOR_GOD_COLORS.slice(0, 4)
+            : this.colorLevel >= 25
+              ? COLOR_GOD_COLORS.slice(0, 2)
+              : (['WHITE', 'BLACK'] as const);
+      const next = cycle(avail, f.colorGodColor);
+      f.colorGodColor = next;
+      f.glitchMode = next;
+    } else if (type === 'NULL_CUBE') {
+      f.glitchMode = cycle(PARTIAL_NULL_PARTS, f.glitchMode);
+    } else if (type === 'HEALTH_BAR') {
+      f.hpBarMode = f.hpBarMode === 'SWORD' ? 'SHIELD' : 'SWORD';
+      f.glitchMode = f.hpBarMode;
+    } else if (type === 'INVENTORY') {
+      f.glitchMode = f.glitchMode === 'STORE' ? 'TAKE' : 'STORE';
+    } else {
+      return;
+    }
+    this.emit({ type: 'sound', name: 'polarity', volume: 0.42, pitch: 1.25 });
+  }
+
+  private findClosestEnemy(f: InternalFighter, aliveFighters: InternalFighter[], maxDist: number): InternalFighter | null {
+    const tp = f.parts.torso.body.position;
+    let best: InternalFighter | null = null;
+    let bestD = maxDist;
+    for (const o of aliveFighters) {
+      if (o.id === f.id || (this.mode === 'TEAM' && o.team === f.team)) continue;
+      const d = Math.hypot(o.parts.torso.body.position.x - tp.x, o.parts.torso.body.position.y - tp.y);
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  private executeSingleCommand(
+    f: InternalFighter,
+    cmd: CommandId,
+    aliveFighters: InternalFighter[],
+    cx: number,
+    sy: number,
+  ): void {
+    const tp = f.parts.torso.body.position;
+    const target = this.findClosestEnemy(f, aliveFighters, 440);
+    switch (cmd) {
+      case 'PUSH':
+        if (target) {
+          this.applyImpulseToFighter(target, cx * 16.5, sy * 9 - 3.5);
+          this.emit({ type: 'shock', x: r1(target.parts.torso.body.position.x), y: r1(target.parts.torso.body.position.y), r: 58, color: '#10B981' });
+        } else {
+          this.applyRadialBlast(tp.x + cx * 90, tp.y + sy * 60, 150, 12, f.id, '#10B981', false);
+        }
+        break;
+      case 'PULL':
+        if (target) {
+          const dx = tp.x - target.parts.torso.body.position.x;
+          const dy = tp.y - target.parts.torso.body.position.y;
+          const l = Math.hypot(dx, dy) || 1;
+          this.applyImpulseToFighter(target, (dx / l) * 14, (dy / l) * 10 - 2.5);
+        }
+        break;
+      case 'LIFT':
+        if (target) this.applyImpulseToFighter(target, 0, -16);
+        else this.applyImpulseToFighter(f, 0, -14.5);
+        break;
+      case 'HEAVY':
+        if (target) StatusEffectManager.addOrRefresh(target.statuses, 'WEIGHT_DEBUFF', 3.5, 3.2);
+        break;
+      case 'LIGHT':
+        StatusEffectManager.addOrRefresh(f.statuses, 'WEIGHT_DEBUFF', 3.5, 0.4);
+        break;
+      case 'BOUNCE':
+        if (target) this.applyImpulseToFighter(target, cx * 10, -17.5);
+        else this.applyImpulseToFighter(f, cx * 10, -13);
+        break;
+      case 'STOP':
+        if (target && target.frozenTimer <= 0) {
+          target.frozenTimer = 1.1;
+          target.storedFreezeVel = { x: target.parts.torso.body.velocity.x, y: target.parts.torso.body.velocity.y };
+          target.storedFreezeAng = target.parts.torso.body.angularVelocity;
+        }
+        break;
+      case 'SWAP':
+        if (target) {
+          const tPos = target.parts.torso.body.position;
+          const dx = tPos.x - tp.x;
+          const dy = tPos.y - tp.y;
+          for (const pn of BODY_PART_NAMES) {
+            const fb = f.parts[pn].body;
+            const tb = target.parts[pn].body;
+            Body.setPosition(fb, { x: fb.position.x + dx, y: fb.position.y + dy });
+            Body.setPosition(tb, { x: tb.position.x - dx, y: tb.position.y - dy });
+          }
+          this.emit({ type: 'shock', x: r1(tPos.x), y: r1(tPos.y), r: 62, color: '#10B981' });
+        }
+        break;
+    }
+  }
+
+  private triggerGlitchWeaponAbility(
+    f: InternalFighter,
+    type: WeaponId,
+    _w: InternalWeapon | null,
+    aliveFighters: InternalFighter[],
+    awakened: boolean,
+    cx: number,
+    sy: number,
+  ): void {
+    const torso = f.parts.torso.body;
+    const def = WEAPONS_BY_ID[type];
+    const opt = f.input.glitchOption || f.glitchMode || getDefaultGlitchOption(type) || '';
+
+    switch (type) {
+      case 'SAVE_FILE': {
+        if (!f.saveState) {
+          // SAVE current state (positions/velocities/angVels only — never HP/cooldowns/score!)
+          const parts = {} as Record<BodyPartName, SavedBodyState>;
+          for (const pn of BODY_PART_NAMES) {
+            const b = f.parts[pn].body;
+            parts[pn] = { x: b.position.x, y: b.position.y, a: b.angle, vx: b.velocity.x, vy: b.velocity.y, av: b.angularVelocity };
+          }
+          const worldObjs: SavedWorldObj[] = [];
+          if (awakened) {
+            for (const ow of this.weapons.values()) {
+              if (ow.holderId || worldObjs.length >= GLITCH_CAPS.SAVE_MAX_WORLD_OBJS) continue;
+              if (Math.hypot(ow.body.position.x - torso.position.x, ow.body.position.y - torso.position.y) < 320) {
+                worldObjs.push({
+                  kind: 'weapon',
+                  id: ow.id,
+                  state: { x: ow.body.position.x, y: ow.body.position.y, a: ow.body.angle, vx: ow.body.velocity.x, vy: ow.body.velocity.y, av: ow.body.angularVelocity },
+                });
+              }
+            }
+          }
+          f.saveState = { ttl: GLITCH_CAPS.SAVE_TTL_SEC, torsoX: torso.position.x, torsoY: torso.position.y, parts, worldObjs };
+          f.abilityCd = 0.55; // Allow quick LOAD on second Q!
+          f.abilityMaxCd = 0.55;
+          this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 58, color: def.color });
+          this.emit({ type: 'sound', name: 'pickup', volume: 0.65, pitch: 1.3 });
+        } else {
+          // LOAD saved state safely (do NOT restore HP/CD/score/KO)
+          const sv = f.saveState;
+          f.saveState = null;
+          let targetX = sv.torsoX;
+          let targetY = sv.torsoY;
+          if (!this.isSafeRestorePoint(targetX, targetY)) {
+            targetX = clamp(targetX, 160, WORLD_WIDTH - 160);
+            targetY = clamp(targetY - 60, 120, WORLD_HEIGHT - 220);
+          }
+          const shiftX = targetX - sv.torsoX;
+          const shiftY = targetY - sv.torsoY;
+          for (const pn of BODY_PART_NAMES) {
+            const st = sv.parts[pn];
+            const b = f.parts[pn].body;
+            Body.setPosition(b, { x: st.x + shiftX, y: st.y + shiftY });
+            Body.setAngle(b, st.a);
+            Body.setVelocity(b, { x: clamp(st.vx, -MAX_SPEED, MAX_SPEED), y: clamp(st.vy, -MAX_SPEED, MAX_SPEED) });
+            Body.setAngularVelocity(b, clamp(st.av, -MAX_ANG_VEL, MAX_ANG_VEL));
+          }
+          for (const obj of sv.worldObjs) {
+            if (obj.kind === 'weapon') {
+              const ow = this.weapons.get(obj.id);
+              if (ow && !ow.holderId) {
+                Body.setPosition(ow.body, { x: obj.state.x, y: obj.state.y });
+                Body.setAngle(ow.body, obj.state.a);
+                Body.setVelocity(ow.body, { x: obj.state.vx, y: obj.state.vy });
+                Body.setAngularVelocity(ow.body, obj.state.av);
+              }
+            }
+          }
+          this.emit({ type: 'shock', x: r1(targetX), y: r1(targetY), r: 78, color: def.color });
+          this.emit({ type: 'sound', name: 'polarity', volume: 0.72, pitch: 1.45 });
+        }
+        break;
+      }
+      case 'PAUSE': {
+        const dur = awakened ? GLITCH_CAPS.PAUSE_AWAKENED_SEC : GLITCH_CAPS.PAUSE_NORMAL_SEC;
+        this.globalPauseTimer = dur;
+        this.globalPauseOwnerId = f.id;
+        this.globalPauseAwakened = awakened;
+        this.globalPauseSavedWeapons.clear();
+        this.globalPauseSavedProj.clear();
+        for (const o of aliveFighters) {
+          if (o.id === f.id) continue;
+          o.storedFreezeVel = { x: o.parts.torso.body.velocity.x, y: o.parts.torso.body.velocity.y };
+          o.storedFreezeAng = o.parts.torso.body.angularVelocity;
+          o.storedFreezeImpulse = { x: 0, y: 0 };
+          o.frozenTimer = Math.max(o.frozenTimer, dur);
+        }
+        for (const ow of this.weapons.values()) {
+          if (ow.holderId === f.id) continue;
+          this.globalPauseSavedWeapons.set(ow.id, { id: ow.id, vx: ow.body.velocity.x, vy: ow.body.velocity.y, av: ow.body.angularVelocity, impX: 0, impY: 0 });
+        }
+        for (const pr of this.projectiles.values()) {
+          if (pr.ownerId === f.id) continue;
+          this.globalPauseSavedProj.set(pr.id, { id: pr.id, vx: pr.vx, vy: pr.vy, av: 0, impX: 0, impY: 0 });
+        }
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'PAUSE_FIELD',
+          ownerId: f.id,
+          x: WORLD_WIDTH * 0.5,
+          y: WORLD_HEIGHT * 0.5,
+          w: WORLD_WIDTH,
+          h: WORLD_HEIGHT,
+          a: 0,
+          life: dur,
+          maxLife: dur,
+          color: def.color,
+          label: awakened ? 'EDIT TIME' : 'PAUSE',
+          awakened,
+        });
+        this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 160, color: def.color });
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.8, pitch: 0.58 });
+        break;
+      }
+      case 'GAME_MASTER': {
+        const mode: GameMasterMode = (GAME_MASTER_MODES as readonly string[]).includes(opt)
+          ? (opt as GameMasterMode)
+          : 'LOW_GRAVITY';
+        const sub2 = awakened ? GAME_MASTER_MODES[(GAME_MASTER_MODES.indexOf(mode) + 1) % GAME_MASTER_MODES.length] : undefined;
+        const zx = clamp(torso.position.x + cx * 145, 160, WORLD_WIDTH - 160);
+        const zy = clamp(torso.position.y + sy * 85, 140, WORLD_HEIGHT - 120);
+        if (this.glitchZones.filter((z) => z.kind === 'GAME_MASTER').length >= 3) {
+          const oldIdx = this.glitchZones.findIndex((z) => z.kind === 'GAME_MASTER');
+          if (oldIdx >= 0) this.removeGlitchZoneAt(oldIdx);
+        }
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'GAME_MASTER',
+          ownerId: f.id,
+          x: zx,
+          y: zy,
+          w: awakened ? 380 : 280,
+          h: awakened ? 260 : 200,
+          a: 0,
+          life: GLITCH_CAPS.GAME_MASTER_TTL_SEC,
+          maxLife: GLITCH_CAPS.GAME_MASTER_TTL_SEC,
+          color: def.color,
+          label: sub2 ? `${GAME_MASTER_LABELS[mode]}+${GAME_MASTER_LABELS[sub2]}` : GAME_MASTER_LABELS[mode],
+          sub: mode,
+          sub2,
+          awakened,
+        });
+        this.emit({ type: 'shock', x: r1(zx), y: r1(zy), r: awakened ? 140 : 100, color: def.color });
+        this.emit({ type: 'sound', name: 'awaken', volume: 0.55, pitch: 1.15 });
+        break;
+      }
+      case 'BORDER': {
+        const existing = this.glitchZones.filter((z) => z.kind === 'BORDER' && z.ownerId === f.id);
+        if (existing.length >= GLITCH_CAPS.BORDER_MAX_PER_OWNER) {
+          const idx = this.glitchZones.findIndex((z) => z.id === existing[0].id);
+          if (idx >= 0) this.removeGlitchZoneAt(idx);
+        }
+        const bx = clamp(torso.position.x + cx * 135, 120, WORLD_WIDTH - 120);
+        const by = clamp(torso.position.y + sy * 90, 100, WORLD_HEIGHT - 90);
+        const angle = f.input.aimAngle + Math.PI * 0.5;
+        const w = 155;
+        const h = 14;
+        const body = Bodies.rectangle(bx, by, w, h, {
+          isStatic: true,
+          angle,
+          friction: 0.7,
+          restitution: 0.35,
+          collisionFilter: { category: CAT_TERRAIN, mask: CAT_FIGHTER | CAT_WEAPON | CAT_PROJECTILE },
+        });
+        World.add(this.engine.world, body);
+        this.bodyLookup.set(body.id, { kind: 'platform', id: `brd_${this.idCounter + 1}` });
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'BORDER',
+          ownerId: f.id,
+          x: bx,
+          y: by,
+          w,
+          h,
+          a: angle,
+          life: GLITCH_CAPS.BORDER_TTL_SEC,
+          maxLife: GLITCH_CAPS.BORDER_TTL_SEC,
+          color: def.color,
+          label: awakened ? 'MOVING BORDER' : 'BORDER',
+          awakened,
+          body,
+          moveVx: awakened ? cx * 78 : 0,
+          moveVy: awakened ? sy * 78 : 0,
+        });
+        this.emit({ type: 'shock', x: r1(bx), y: r1(by), r: 68, color: def.color });
+        this.emit({ type: 'sound', name: 'weaponHit', volume: 0.55, pitch: 1.35 });
+        break;
+      }
+      case 'NULL_CUBE': {
+        if (awakened) {
+          f.nullPart = 'FULL';
+          f.nullTimer = GLITCH_CAPS.NULL_FULL_SEC;
+        } else {
+          const part: NullPartMode = (PARTIAL_NULL_PARTS as readonly string[]).includes(opt) ? (opt as NullPartMode) : 'ARMS';
+          f.nullPart = part;
+          f.nullTimer = GLITCH_CAPS.NULL_PARTIAL_SEC;
+        }
+        this.applyNullCollisionMask(f);
+        this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 60, color: def.color });
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.55, pitch: 1.65 });
+        break;
+      }
+      case 'PATCH_NOTE': {
+        const raw = opt.includes(':') ? opt : 'BUFF:SPEED';
+        const [dirStr, statStr] = raw.split(':');
+        const stat: PatchStat = (PATCH_STATS as readonly string[]).includes(statStr) ? (statStr as PatchStat) : 'SPEED';
+        const isBuff = dirStr !== 'NERF';
+        const mul = isBuff ? 1.5 : 0.5;
+        f.patchMods = [{ stat, mul }];
+        f.patchTimer = GLITCH_CAPS.PATCH_TTL_SEC;
+        f.patchSummary = `${isBuff ? '+' : '-'}${PATCH_STAT_LABELS[stat]}`;
+        if (awakened) {
+          const s2 = PATCH_STATS[(PATCH_STATS.indexOf(stat) + 1) % PATCH_STATS.length];
+          f.patchMods.push({ stat: s2, mul });
+          f.patchSummary += `/${isBuff ? '+' : '-'}${PATCH_STAT_LABELS[s2]}`;
+          const enemy = this.findClosestEnemy(f, aliveFighters, 360);
+          if (enemy) {
+            const eMul = isBuff ? 0.5 : 1.5;
+            enemy.patchMods = [{ stat, mul: eMul }, { stat: s2, mul: eMul }];
+            enemy.patchTimer = GLITCH_CAPS.PATCH_TTL_SEC;
+            enemy.patchSummary = `${!isBuff ? '+' : '-'}${PATCH_STAT_LABELS[stat]}`;
+            this.emit({ type: 'shock', x: r1(enemy.parts.torso.body.position.x), y: r1(enemy.parts.torso.body.position.y), r: 58, color: '#EF4444' });
+          }
+        }
+        this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 62, color: def.color });
+        this.emit({ type: 'sound', name: 'pickup', volume: 0.58, pitch: isBuff ? 1.35 : 0.78 });
+        break;
+      }
+      case 'DIMENSION': {
+        f.dimensionLayer = 1;
+        f.dimensionTimer = awakened ? GLITCH_CAPS.DIMENSION_PRISON_SEC : GLITCH_CAPS.DIMENSION_SELF_SEC;
+        this.applyNullCollisionMask(f);
+        if (awakened) {
+          const enemy = this.findClosestEnemy(f, aliveFighters, 260);
+          if (enemy) {
+            enemy.dimensionLayer = 1;
+            enemy.dimensionTimer = GLITCH_CAPS.DIMENSION_PRISON_SEC;
+            this.applyNullCollisionMask(enemy);
+            this.emit({ type: 'shock', x: r1(enemy.parts.torso.body.position.x), y: r1(enemy.parts.torso.body.position.y), r: 74, color: def.color });
+          }
+        }
+        this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 72, color: def.color });
+        this.emit({ type: 'sound', name: 'blackhole', volume: 0.62, pitch: 1.4 });
+        break;
+      }
+      case 'INFINITY': {
+        const zx = clamp(torso.position.x + cx * 140, 180, WORLD_WIDTH - 180);
+        const zy = clamp(torso.position.y + sy * 40, 180, WORLD_HEIGHT - 140);
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'INFINITY',
+          ownerId: f.id,
+          x: zx,
+          y: zy,
+          w: awakened ? 340 : 280,
+          h: 170,
+          a: 0,
+          life: GLITCH_CAPS.INFINITY_TTL_SEC,
+          maxLife: GLITCH_CAPS.INFINITY_TTL_SEC,
+          color: def.color,
+          label: awakened ? '∞ ACCEL' : '∞ LOOP',
+          awakened,
+        });
+        this.emit({ type: 'shock', x: r1(zx), y: r1(zy), r: 95, color: def.color });
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.58, pitch: 1.5 });
+        break;
+      }
+      case 'MOBIUS': {
+        const zx = clamp(torso.position.x + cx * 130, 180, WORLD_WIDTH - 180);
+        const zy = clamp(torso.position.y + sy * 40, 180, WORLD_HEIGHT - 140);
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'MOBIUS',
+          ownerId: f.id,
+          x: zx,
+          y: zy,
+          w: awakened ? 320 : 260,
+          h: awakened ? 240 : 190,
+          a: 0,
+          life: GLITCH_CAPS.MOBIUS_TTL_SEC,
+          maxLife: GLITCH_CAPS.MOBIUS_TTL_SEC,
+          color: def.color,
+          label: awakened ? 'CLOSED MÖBIUS' : 'MÖBIUS',
+          awakened,
+        });
+        this.emit({ type: 'shock', x: r1(zx), y: r1(zy), r: 95, color: def.color });
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.58, pitch: 0.85 });
+        break;
+      }
+      case 'MINIWORLD': {
+        const zx = clamp(torso.position.x + cx * 125, 210, WORLD_WIDTH - 210);
+        const zy = clamp(torso.position.y + sy * 50, 180, WORLD_HEIGHT - 170);
+        const w = awakened ? 310 : 240;
+        const h = awakened ? 230 : 185;
+        let extraBody: Matter.Body | undefined;
+        if (awakened) {
+          extraBody = Bodies.rectangle(zx, zy + 24, 68, 16, {
+            isStatic: true,
+            restitution: 1.05,
+            collisionFilter: { category: CAT_TERRAIN, mask: CAT_FIGHTER | CAT_WEAPON | CAT_PROJECTILE },
+          });
+          World.add(this.engine.world, extraBody);
+          this.bodyLookup.set(extraBody.id, { kind: 'platform', id: `mini_${this.idCounter + 1}` });
+        }
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'MINIWORLD',
+          ownerId: f.id,
+          x: zx,
+          y: zy,
+          w,
+          h,
+          a: 0,
+          life: GLITCH_CAPS.MINIWORLD_TTL_SEC,
+          maxLife: GLITCH_CAPS.MINIWORLD_TTL_SEC,
+          color: def.color,
+          label: 'MINIWORLD',
+          awakened,
+          extraBody,
+        });
+        this.emit({ type: 'shock', x: r1(zx), y: r1(zy), r: 105, color: def.color });
+        this.emit({ type: 'sound', name: 'spring', volume: 0.65, pitch: 0.9 });
+        break;
+      }
+      case 'TEXT_BOOK': {
+        const word: TextWord = (TEXT_WORDS as readonly string[]).includes(opt) ? (opt as TextWord) : 'BAM!';
+        const spawnOne = (wText: TextWord, offsetDist: number) => {
+          const allText = this.glitchZones.filter((z) => z.kind === 'TEXT_BOOK');
+          if (allText.length >= GLITCH_CAPS.TEXT_MAX_WORLD) {
+            const idx = this.glitchZones.findIndex((z) => z.id === allText[0].id);
+            if (idx >= 0) this.removeGlitchZoneAt(idx);
+          }
+          const mine = this.glitchZones.filter((z) => z.kind === 'TEXT_BOOK' && z.ownerId === f.id);
+          if (mine.length >= GLITCH_CAPS.TEXT_MAX_PER_OWNER) {
+            const idx = this.glitchZones.findIndex((z) => z.id === mine[0].id);
+            if (idx >= 0) this.removeGlitchZoneAt(idx);
+          }
+          const tx = clamp(torso.position.x + cx * offsetDist, 120, WORLD_WIDTH - 120);
+          const ty = clamp(torso.position.y + sy * (offsetDist * 0.5), 110, WORLD_HEIGHT - 100);
+          const bw = awakened ? 112 : 88;
+          const bh = awakened ? 46 : 38;
+          let body: Matter.Body | undefined;
+          if (wText === 'WALL' || wText === 'HEAVY' || wText === 'STOP') {
+            body = Bodies.rectangle(tx, ty, bw, bh, {
+              isStatic: true,
+              friction: 0.7,
+              restitution: 0.25,
+              collisionFilter: { category: CAT_TERRAIN, mask: CAT_FIGHTER | CAT_WEAPON | CAT_PROJECTILE },
+            });
+            World.add(this.engine.world, body);
+            this.bodyLookup.set(body.id, { kind: 'platform', id: `txt_${this.idCounter + 1}` });
+          }
+          if (wText === 'BAM!') {
+            this.applyRadialBlast(tx, ty, awakened ? 170 : 125, awakened ? 15 : 11, f.id, def.color, false);
+          } else if (wText === 'UP') {
+            for (const o of aliveFighters) {
+              if (Math.hypot(o.parts.torso.body.position.x - tx, o.parts.torso.body.position.y - ty) < 120) {
+                this.applyImpulseToFighter(o, 0, awakened ? -20 : -15.5);
+              }
+            }
+          } else if (wText === 'BOING') {
+            for (const o of aliveFighters) {
+              if (Math.hypot(o.parts.torso.body.position.x - tx, o.parts.torso.body.position.y - ty) < 120) {
+                this.applyImpulseToFighter(o, -cx * 12, awakened ? -18 : -14);
+              }
+            }
+          } else if (wText === 'OOPS!') {
+            for (const o of aliveFighters) {
+              if (Math.hypot(o.parts.torso.body.position.x - tx, o.parts.torso.body.position.y - ty) < 120) {
+                o.stunTimer = Math.max(o.stunTimer, awakened ? 0.55 : 0.35);
+              }
+            }
+          }
+          this.glitchZones.push({
+            id: this.nextId('gz'),
+            kind: 'TEXT_BOOK',
+            ownerId: f.id,
+            x: tx,
+            y: ty,
+            w: bw,
+            h: bh,
+            a: 0,
+            life: GLITCH_CAPS.TEXT_TTL_SEC,
+            maxLife: GLITCH_CAPS.TEXT_TTL_SEC,
+            color: def.color,
+            label: wText,
+            awakened,
+            body,
+          });
+          this.emit({ type: 'hit', x: r1(tx), y: r1(ty), intensity: 0.9, word: wText, color: def.color });
+        };
+        spawnOne(word, 118);
+        if (awakened) {
+          const second = TEXT_WORDS[(TEXT_WORDS.indexOf(word) + 1) % TEXT_WORDS.length];
+          spawnOne(second, 185);
+        }
+        this.emit({ type: 'sound', name: 'weaponHit', volume: 0.65, pitch: 1.15 });
+        break;
+      }
+      case 'COMMAND': {
+        const chain: CommandId[] =
+          awakened && f.input.glitchChain && f.input.glitchChain.length > 0
+            ? (f.input.glitchChain as CommandId[]).slice(0, 3)
+            : [(COMMAND_LIST as readonly string[]).includes(opt) ? (opt as CommandId) : 'PUSH'];
+        const costScale = awakened ? 0.72 : 1.0;
+        let ran = 0;
+        for (const cmd of chain) {
+          const cost = Math.round(COMMAND_COST[cmd] * costScale);
+          if (f.glitchEnergy < cost) break;
+          f.glitchEnergy -= cost;
+          this.executeSingleCommand(f, cmd, aliveFighters, cx, sy);
+          ran += 1;
+        }
+        if (ran === 0) {
+          f.abilityCd = 0.25;
+          f.abilityMaxCd = 0.25;
+          break;
+        }
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.6, pitch: 1.38 });
+        break;
+      }
+      case 'LOADING': {
+        const target = this.findClosestEnemy(f, aliveFighters, 480);
+        if (target) {
+          target.loadingTimer = GLITCH_CAPS.LOADING_SEC;
+          target.loadingAwakened = awakened;
+          this.emit({ type: 'shock', x: r1(target.parts.torso.body.position.x), y: r1(target.parts.torso.body.position.y), r: 62, color: def.color });
+          this.emit({ type: 'sound', name: 'countdown', volume: 0.7, pitch: 0.72 });
+        }
+        break;
+      }
+      case 'DISTORTION': {
+        const zx = clamp(torso.position.x + cx * 145, 160, WORLD_WIDTH - 160);
+        const zy = clamp(torso.position.y + sy * 65, 140, WORLD_HEIGHT - 120);
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'DISTORTION',
+          ownerId: f.id,
+          x: zx,
+          y: zy,
+          w: awakened ? 290 : 210,
+          h: awakened ? 290 : 210,
+          a: 0,
+          life: GLITCH_CAPS.DISTORTION_TTL_SEC,
+          maxLife: GLITCH_CAPS.DISTORTION_TTL_SEC,
+          color: def.color,
+          label: 'DISTORT',
+          awakened,
+          pulseAccum: 0,
+        });
+        this.emit({ type: 'shock', x: r1(zx), y: r1(zy), r: awakened ? 140 : 95, color: def.color });
+        this.emit({ type: 'sound', name: 'blackhole', volume: 0.55, pitch: 1.25 });
+        break;
+      }
+      case 'PARALLEL': {
+        const existingIdx = f.parallelCloneId ? this.clones.findIndex((c) => c.id === f.parallelCloneId) : -1;
+        if (existingIdx >= 0) {
+          const pc = this.clones[existingIdx];
+          const dx = pc.parts.torso.body.position.x - torso.position.x;
+          const dy = pc.parts.torso.body.position.y - torso.position.y;
+          const fvx = torso.velocity.x;
+          const fvy = torso.velocity.y;
+          const cvx = pc.parts.torso.body.velocity.x;
+          const cvy = pc.parts.torso.body.velocity.y;
+          for (const pn of BODY_PART_NAMES) {
+            const fb = f.parts[pn].body;
+            const cb = pc.parts[pn].body;
+            Body.setPosition(fb, { x: fb.position.x + dx, y: fb.position.y + dy });
+            Body.setPosition(cb, { x: cb.position.x - dx, y: cb.position.y - dy });
+          }
+          this.applyImpulseToFighter(f, clamp(cvx, -18, 18), clamp(cvy, -18, 18));
+          Body.setVelocity(pc.parts.torso.body, { x: fvx, y: fvy });
+          if (awakened) {
+            this.applyRadialBlast(torso.position.x, torso.position.y, 170, 12, f.id, def.color, false);
+          }
+          this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 80, color: def.color });
+          this.emit({ type: 'sound', name: 'polarity', volume: 0.68, pitch: 1.5 });
+        } else {
+          if (this.clones.filter((c) => c.ownerId === f.id).length >= 2) {
+            const oldest = this.clones.findIndex((c) => c.ownerId === f.id);
+            if (oldest >= 0) this.removeCloneAt(oldest);
+          }
+          this.spawnClone(f, awakened);
+          const created = this.clones[this.clones.length - 1];
+          if (created) {
+            created.life = GLITCH_CAPS.PARALLEL_TTL_SEC;
+            created.maxLife = GLITCH_CAPS.PARALLEL_TTL_SEC;
+            f.parallelCloneId = created.id;
+          }
+          f.abilityCd = 0.55;
+          f.abilityMaxCd = 0.55;
+          this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 64, color: def.color });
+          this.emit({ type: 'sound', name: 'pickup', volume: 0.6, pitch: 1.2 });
+        }
+        break;
+      }
+      case 'OPPOSITE': {
+        f.oppositeTimer = 1.6;
+        if (awakened) {
+          for (const o of aliveFighters) {
+            if (o.id === f.id) continue;
+            const d = Math.hypot(o.parts.torso.body.position.x - torso.position.x, o.parts.torso.body.position.y - torso.position.y);
+            if (d < 290 && o.oppositeReflectGuard <= 0) {
+              o.oppositeReflectGuard = 0.4;
+              for (const pn of BODY_PART_NAMES) {
+                const b = o.parts[pn].body;
+                Body.setVelocity(b, { x: -b.velocity.x, y: -b.velocity.y });
+              }
+            }
+          }
+          for (const pr of this.projectiles.values()) {
+            const d = Math.hypot(pr.x - torso.position.x, pr.y - torso.position.y);
+            if (d < 320) {
+              pr.vx = -pr.vx;
+              pr.vy = -pr.vy;
+              if (pr.body) Body.setVelocity(pr.body, { x: pr.vx, y: pr.vy });
+            }
+          }
+        }
+        this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: awakened ? 140 : 68, color: def.color });
+        this.emit({ type: 'sound', name: 'spring', volume: 0.65, pitch: 0.72 });
+        break;
+      }
+      case 'CAUSALITY': {
+        const maxLinks = awakened ? GLITCH_CAPS.CAUSALITY_MAX_AWAKENED : GLITCH_CAPS.CAUSALITY_MAX_NORMAL;
+        const enemies = aliveFighters
+          .filter((o) => o.id !== f.id && (this.mode !== 'TEAM' || o.team !== f.team))
+          .sort(
+            (a, b) =>
+              Math.hypot(a.parts.torso.body.position.x - torso.position.x, a.parts.torso.body.position.y - torso.position.y) -
+              Math.hypot(b.parts.torso.body.position.x - torso.position.x, b.parts.torso.body.position.y - torso.position.y),
+          )
+          .slice(0, maxLinks);
+        this.glitchLinks = this.glitchLinks.filter((l) => l.ownerId !== f.id);
+        for (const e of enemies) {
+          this.glitchLinks.push({
+            id: this.nextId('glk'),
+            ownerId: f.id,
+            targetId: e.id,
+            life: GLITCH_CAPS.CAUSALITY_TTL_SEC,
+            maxLife: GLITCH_CAPS.CAUSALITY_TTL_SEC,
+            color: def.color,
+          });
+          this.emit({ type: 'shock', x: r1(e.parts.torso.body.position.x), y: r1(e.parts.torso.body.position.y), r: 44, color: def.color });
+        }
+        this.emit({ type: 'sound', name: 'grab', volume: 0.65, pitch: 0.8 });
+        break;
+      }
+      case 'POSSIBILITY': {
+        // Compute 3 safe candidate arcs & teleport to chosen/safest one!
+        const baseX = torso.position.x;
+        const baseY = torso.position.y;
+        const candidates = [
+          { x: clamp(baseX + cx * 190, 120, WORLD_WIDTH - 120), y: clamp(baseY + sy * 80 - 65, 110, WORLD_HEIGHT - 160), color: '#2563EB' },
+          { x: clamp(WORLD_WIDTH * 0.5, 120, WORLD_WIDTH - 120), y: clamp(baseY - 120, 110, WORLD_HEIGHT - 210), color: '#06B6D4' },
+          { x: clamp(baseX - cx * 165, 120, WORLD_WIDTH - 120), y: clamp(baseY - 40, 110, WORLD_HEIGHT - 160), color: '#9333EA' },
+        ];
+        const manualIdx = opt === 'CHOICE_0' ? 0 : opt === 'CHOICE_1' ? 1 : opt === 'CHOICE_2' ? 2 : -1;
+        let pickIdx = manualIdx >= 0 ? manualIdx : 0;
+        if (manualIdx < 0) {
+          let bestScore = -9999;
+          candidates.forEach((c, i) => {
+            let score = -Math.abs(c.x - WORLD_WIDTH * 0.5) * 0.4;
+            if (this.isSafeRestorePoint(c.x, c.y)) score += 300;
+            if (score > bestScore) {
+              bestScore = score;
+              pickIdx = i;
+            }
+          });
+        }
+        this.predictionArcs = this.predictionArcs.filter((a) => a.ownerId !== f.id);
+        candidates.forEach((c, i) => {
+          const midX = (baseX + c.x) * 0.5;
+          const midY = Math.min(baseY, c.y) - 48;
+          this.predictionArcs.push({
+            ownerId: f.id,
+            points: [{ x: baseX, y: baseY }, { x: midX, y: midY }, { x: c.x, y: c.y }],
+            targetX: c.x,
+            targetY: c.y,
+            color: c.color,
+            selected: i === pickIdx,
+            life: 1.1,
+          });
+        });
+        const chosen = candidates[pickIdx];
+        const dx = chosen.x - baseX;
+        const dy = chosen.y - baseY;
+        for (const pn of BODY_PART_NAMES) {
+          const b = f.parts[pn].body;
+          Body.setPosition(b, { x: b.position.x + dx, y: b.position.y + dy });
+        }
+        if (awakened) {
+          f.invulnTimer = Math.max(f.invulnTimer, 0.35);
+          this.applyRadialBlast(chosen.x, chosen.y, 165, 11, f.id, chosen.color, false);
+        }
+        this.emit({ type: 'shock', x: r1(chosen.x), y: r1(chosen.y), r: 78, color: chosen.color });
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.68, pitch: 1.45 });
+        break;
+      }
+      case 'NOTHING': {
+        const radius = awakened ? 380 : 240;
+        const nx = torso.position.x;
+        const ny = torso.position.y;
+        this.paintPatches = this.paintPatches.filter((pp) => Math.hypot(pp.x - nx, pp.y - ny) > radius);
+        this.iceZones = this.iceZones.filter((iz) => Math.hypot(iz.x - nx, iz.y - ny) > radius);
+        for (let i = this.glitchZones.length - 1; i >= 0; i -= 1) {
+          const gz = this.glitchZones[i];
+          if (gz.kind === 'NOTHING') continue;
+          if (Math.hypot(gz.x - nx, gz.y - ny) <= radius) {
+            this.removeGlitchZoneAt(i);
+          }
+        }
+        if (awakened) {
+          this.colorGodWorldColor = null;
+          this.colorGodWorldTimer = 0;
+        }
+        for (const o of aliveFighters) {
+          if (Math.hypot(o.parts.torso.body.position.x - nx, o.parts.torso.body.position.y - ny) <= radius) {
+            o.statuses = [];
+            o.gravActive = false;
+            o.gravTimer = 0;
+            o.gravWaveTimer = 0;
+            o.iceSlideMode = false;
+            o.rubberOn = false;
+            o.patchMods = [];
+            o.patchTimer = 0;
+            o.patchSummary = '';
+            o.ruleContract = null;
+            o.ruleContractTimer = 0;
+          }
+        }
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'NOTHING',
+          ownerId: f.id,
+          x: nx,
+          y: ny,
+          w: radius * 2,
+          h: radius * 2,
+          a: 0,
+          life: GLITCH_CAPS.NOTHING_TTL_SEC,
+          maxLife: GLITCH_CAPS.NOTHING_TTL_SEC,
+          color: '#FFFFFF',
+          label: 'NOTHING',
+          awakened,
+        });
+        this.emit({ type: 'shock', x: r1(nx), y: r1(ny), r: radius * 0.6, color: '#111113' });
+        this.emit({ type: 'sound', name: 'break', volume: 0.6, pitch: 0.65 });
+        break;
+      }
+      case 'CHANCE': {
+        const rolls = awakened ? 2 : 1;
+        const labels: string[] = [];
+        for (let r = 0; r < rolls; r += 1) {
+          const pool = awakened ? CHANCE_EVENTS.filter((e) => e !== 'SELF_OOPS') : CHANCE_EVENTS;
+          const ev: ChanceEventId = pool[Math.floor(Math.random() * pool.length)];
+          labels.push(CHANCE_EVENT_LABELS[ev]);
+          if (ev === 'HEAVY_SELF') {
+            StatusEffectManager.addOrRefresh(f.statuses, 'WEIGHT_DEBUFF', GLITCH_CAPS.CHANCE_EVENT_SEC, 2.6);
+          } else if (ev === 'LOW_GRAV') {
+            this.glitchZones.push({
+              id: this.nextId('gz'),
+              kind: 'GAME_MASTER',
+              ownerId: f.id,
+              x: torso.position.x,
+              y: torso.position.y,
+              w: 360,
+              h: 240,
+              a: 0,
+              life: GLITCH_CAPS.CHANCE_EVENT_SEC,
+              maxLife: GLITCH_CAPS.CHANCE_EVENT_SEC,
+              color: def.color,
+              label: 'LOW GRAV!',
+              sub: 'LOW_GRAVITY',
+              awakened: false,
+            });
+          } else if (ev === 'MEGA_BOUNCE') {
+            f.rubberOn = true;
+            this.applyImpulseToFighter(f, cx * 10, -15);
+          } else if (ev === 'TINY_BURST') {
+            this.applyRadialBlast(torso.position.x + cx * 80, torso.position.y, 170, 12, f.id, def.color, false);
+          } else if (ev === 'SLIPPERY') {
+            this.iceZones.push({
+              id: this.nextId('ice'),
+              ownerId: f.id,
+              platId: null,
+              x: torso.position.x,
+              y: torso.position.y + 42,
+              w: 320,
+              h: 24,
+              a: 0,
+              life: GLITCH_CAPS.CHANCE_EVENT_SEC,
+              maxLife: GLITCH_CAPS.CHANCE_EVENT_SEC,
+            });
+          } else if (ev === 'WIND_GUST') {
+            this.applyRadialBlast(torso.position.x, torso.position.y, 320, 10, f.id, '#38BDF8', false);
+          } else if (ev === 'MEGA_PUSH') {
+            const enemy = this.findClosestEnemy(f, aliveFighters, 320);
+            if (enemy) this.applyImpulseToFighter(enemy, cx * 18, -8);
+          } else if (ev === 'SELF_OOPS') {
+            f.stunTimer = Math.max(f.stunTimer, 0.35);
+            this.applyImpulseToFighter(f, -cx * 7, -8);
+          }
+        }
+        f.chanceLabel = labels.join(' + ');
+        f.chanceLabelTimer = 2.6;
+        this.emit({ type: 'hit', x: r1(torso.position.x), y: r1(torso.position.y - 26), intensity: 1.0, word: f.chanceLabel, color: def.color });
+        this.emit({ type: 'sound', name: 'spring', volume: 0.65, pitch: 1.25 });
+        break;
+      }
+      case 'HEALTH_BAR': {
+        f.hpBarMode = f.hpBarMode === 'SWORD' ? 'SHIELD' : 'SWORD';
+        f.glitchMode = f.hpBarMode;
+        if (f.hpBarMode === 'SHIELD') f.shieldTimer = Math.max(f.shieldTimer, 1.5);
+        this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 58, color: def.color });
+        this.emit({ type: 'sound', name: 'polarity', volume: 0.55, pitch: f.hpBarMode === 'SWORD' ? 1.3 : 0.85 });
+        break;
+      }
+      case 'INVENTORY': {
+        const cap = awakened ? GLITCH_CAPS.INVENTORY_SLOTS_AWAKENED : GLITCH_CAPS.INVENTORY_SLOTS_NORMAL;
+        if (opt === 'TAKE' || f.inventoryItems.length >= cap) {
+          const item = f.inventoryItems.pop();
+          if (item) {
+            if (item.projectileKind) {
+              this.spawnProjectile(
+                item.projectileKind,
+                torso.position.x + cx * 48,
+                torso.position.y + sy * 28,
+                cx * (awakened ? 22 : 16),
+                sy * (awakened ? 22 : 16) - 2,
+                16,
+                f.id,
+                item.color,
+                2.5,
+                awakened,
+                awakened ? 15 : 11,
+                awakened ? 14 : 11,
+                false,
+              );
+            } else {
+              // Spawn exact weapon item with zero duplication!
+              const wDef = WEAPONS_BY_ID[item.type];
+              const body = Bodies.rectangle(
+                torso.position.x + cx * 52,
+                torso.position.y + sy * 32,
+                wDef.width,
+                wDef.height,
+                {
+                  density: wDef.density,
+                  friction: wDef.friction,
+                  restitution: wDef.restitution,
+                  collisionFilter: { group: 0, category: CAT_WEAPON, mask: CAT_TERRAIN | CAT_FIGHTER | CAT_WEAPON },
+                },
+              );
+              const wid = this.nextId('w');
+              const spawned: InternalWeapon = {
+                id: wid,
+                type: item.type,
+                body,
+                w: wDef.width,
+                h: wDef.height,
+                ownerId: f.id,
+                holderId: null,
+                skin: item.skin,
+                durability: item.durability,
+                maxDurability: item.maxDurability,
+                color: item.color,
+                holdConstraint: null,
+                heavy: false,
+                open: false,
+                active: false,
+                dropGrace: 0.25,
+                lastOwnerId: f.id,
+                throwTimer: 0.9,
+                prevX: body.position.x,
+                prevY: body.position.y,
+              };
+              World.add(this.engine.world, body);
+              this.bodyLookup.set(body.id, { kind: 'weapon', id: wid });
+              this.weapons.set(wid, spawned);
+              Body.setVelocity(body, { x: cx * (awakened ? 24 : 18), y: sy * (awakened ? 24 : 18) - 2 });
+            }
+            this.emit({ type: 'sound', name: 'throw', volume: 0.65, pitch: 1.15 });
+          }
+        } else {
+          // STORE nearest dropped weapon or projectile (strictly remove from world = zero duplication)
+          let stored = false;
+          for (const ow of Array.from(this.weapons.values())) {
+            if (ow.holderId || ow.id === f.heldWeaponId) continue;
+            if (Math.hypot(ow.body.position.x - torso.position.x, ow.body.position.y - torso.position.y) < 170) {
+              f.inventoryItems.push({
+                type: ow.type,
+                skin: ow.skin,
+                durability: ow.durability,
+                maxDurability: ow.maxDurability,
+                color: ow.color,
+              });
+              this.removeWeapon(ow.id);
+              stored = true;
+              break;
+            }
+          }
+          if (!stored) {
+            for (const pr of Array.from(this.projectiles.values())) {
+              if (Math.hypot(pr.x - torso.position.x, pr.y - torso.position.y) < 190) {
+                f.inventoryItems.push({
+                  type: 'STONE',
+                  skin: 'DEFAULT',
+                  durability: 10,
+                  maxDurability: 10,
+                  color: pr.color,
+                  projectileKind: pr.kind,
+                });
+                if (pr.body) World.remove(this.engine.world, pr.body);
+                this.projectiles.delete(pr.id);
+                stored = true;
+                break;
+              }
+            }
+          }
+          if (stored) {
+            this.emit({ type: 'shock', x: r1(torso.position.x), y: r1(torso.position.y), r: 52, color: def.color });
+            this.emit({ type: 'sound', name: 'pickup', volume: 0.6, pitch: 1.4 });
+          }
+        }
+        break;
+      }
+      case 'CAMERA_SHAKE': {
+        this.cameraShakeTimer = GLITCH_CAPS.CAMERA_SHAKE_SEC;
+        this.cameraShakeOwnerId = f.id;
+        this.cameraShakeAwakened = awakened;
+        this.cameraShakePulseAccum = 0;
+        if (awakened) {
+          // Cross-weapon: CAMERA_SHAKE × GLUE breaks sticky bonds!
+          this.tethers = this.tethers.filter((t) => {
+            if (t.isGlueBond) {
+              World.remove(this.engine.world, t.constraint);
+              return false;
+            }
+            return true;
+          });
+        }
+        this.emit({ type: 'hit', x: r1(torso.position.x), y: r1(torso.position.y), intensity: 1.4, word: 'QUAKE!', color: def.color });
+        this.emit({ type: 'sound', name: 'weaponHit', volume: 0.85, pitch: 0.55 });
+        break;
+      }
+      case 'RULEBOOK': {
+        const contract: RuleContractId = (RULE_CONTRACTS as readonly string[]).includes(opt)
+          ? (opt as RuleContractId)
+          : 'NO_JUMP';
+        const targets = aliveFighters
+          .filter((o) => o.id !== f.id && (this.mode !== 'TEAM' || o.team !== f.team))
+          .filter((o) => Math.hypot(o.parts.torso.body.position.x - torso.position.x, o.parts.torso.body.position.y - torso.position.y) < (awakened ? 420 : 280))
+          .slice(0, awakened ? 3 : 1);
+        for (const t of targets) {
+          t.ruleContract = contract;
+          t.ruleContractTimer = GLITCH_CAPS.RULEBOOK_TTL_SEC;
+          if (contract === 'EMPTY_HAND' && t.heldWeaponId) {
+            this.dropWeapon(t, 4);
+          }
+          this.emit({ type: 'shock', x: r1(t.parts.torso.body.position.x), y: r1(t.parts.torso.body.position.y), r: 64, color: def.color });
+        }
+        this.emit({ type: 'sound', name: 'countdown', volume: 0.72, pitch: 0.88 });
+        break;
+      }
+      case 'COLOR_GOD': {
+        const chosenColor: ColorGodColor = (COLOR_GOD_COLORS as readonly string[]).includes(opt)
+          ? (opt as ColorGodColor)
+          : f.colorGodColor;
+        f.colorGodColor = chosenColor;
+        const hex = COLOR_GOD_HEX[chosenColor];
+        const zx = clamp(torso.position.x + cx * 120, 160, WORLD_WIDTH - 160);
+        const zy = clamp(torso.position.y + sy * 45, 140, WORLD_HEIGHT - 120);
+        this.glitchZones.push({
+          id: this.nextId('gz'),
+          kind: 'COLOR_REWRITE',
+          ownerId: f.id,
+          x: zx,
+          y: zy,
+          w: awakened ? 380 : 250,
+          h: awakened ? 260 : 185,
+          a: 0,
+          life: GLITCH_CAPS.COLOR_GOD_REWRITE_SEC,
+          maxLife: GLITCH_CAPS.COLOR_GOD_REWRITE_SEC,
+          color: hex,
+          label: awakened ? `COLOR GOD: ${chosenColor}` : chosenColor,
+          sub: chosenColor,
+          awakened,
+        });
+        if (awakened) {
+          this.colorGodWorldColor = chosenColor;
+          this.colorGodWorldTimer = GLITCH_CAPS.COLOR_GOD_WORLD_SEC;
+          this.applyRadialBlast(torso.position.x, torso.position.y, 290, 14, f.id, hex, false);
+        }
+        this.emit({ type: 'shock', x: r1(zx), y: r1(zy), r: awakened ? 160 : 100, color: hex });
+        this.emit({ type: 'ink', x: r1(zx), y: r1(zy), vx: 0, vy: -5, color: hex, count: 16, forceColor: chosenColor !== 'WHITE' && chosenColor !== 'BLACK' });
+        this.emit({ type: 'sound', name: 'awaken', volume: 0.72, pitch: 1.15 });
+        break;
+      }
+    }
+  }
+
+  private updateGlitchWorldSystems(dt: number, aliveFighters: InternalFighter[]): void {
+    // 1. Global PAUSE countdown
+    if (this.globalPauseTimer > 0) {
+      this.globalPauseTimer = Math.max(0, this.globalPauseTimer - dt);
+      for (const rec of this.globalPauseSavedWeapons.values()) {
+        const w = this.weapons.get(rec.id);
+        if (w) {
+          Body.setVelocity(w.body, { x: 0, y: 0 });
+          Body.setAngularVelocity(w.body, 0);
+        }
+      }
+      for (const rec of this.globalPauseSavedProj.values()) {
+        const pr = this.projectiles.get(rec.id);
+        if (pr) {
+          pr.vx = 0;
+          pr.vy = 0;
+          if (pr.body) Body.setVelocity(pr.body, { x: 0, y: 0 });
+        }
+      }
+      if (this.globalPauseTimer === 0) {
+        this.endGlobalPause();
+      }
+    }
+
+    // 2. CAMERA_SHAKE localized quake pulses
+    if (this.cameraShakeTimer > 0) {
+      this.cameraShakeTimer = Math.max(0, this.cameraShakeTimer - dt);
+      this.cameraShakePulseAccum += dt;
+      if (this.cameraShakePulseAccum >= 0.22) {
+        this.cameraShakePulseAccum = 0;
+        const mag = this.cameraShakeAwakened ? 7.8 : 4.8;
+        const dir = Math.sin(this.elapsedMs * 0.09) >= 0 ? 1 : -1;
+        for (const o of aliveFighters) {
+          if (o.grounded) {
+            const scale = o.id === this.cameraShakeOwnerId ? 0.45 : 1.0;
+            this.addVelocityImpulse(o.parts.torso.body, dir * mag * scale, -mag * 0.72 * scale);
+          }
+        }
+      }
+    }
+
+    // 3. COLOR_GOD world tint timer
+    if (this.colorGodWorldTimer > 0) {
+      this.colorGodWorldTimer = Math.max(0, this.colorGodWorldTimer - dt);
+      if (this.colorGodWorldTimer === 0) this.colorGodWorldColor = null;
+    }
+
+    // 4. Causality links decay
+    for (let i = this.glitchLinks.length - 1; i >= 0; i -= 1) {
+      const l = this.glitchLinks[i];
+      l.life -= dt;
+      const o = this.fighters.get(l.ownerId);
+      const t = this.fighters.get(l.targetId);
+      if (l.life <= 0 || !o?.alive || !t?.alive) {
+        this.glitchLinks.splice(i, 1);
+      }
+    }
+
+    // 5. Prediction arcs decay
+    for (let i = this.predictionArcs.length - 1; i >= 0; i -= 1) {
+      this.predictionArcs[i].life -= dt;
+      if (this.predictionArcs[i].life <= 0) this.predictionArcs.splice(i, 1);
+    }
+
+    // 6. Unified Glitch Zones update
+    for (let i = this.glitchZones.length - 1; i >= 0; i -= 1) {
+      const z = this.glitchZones[i];
+      z.life -= dt;
+      if (z.life <= 0) {
+        this.removeGlitchZoneAt(i);
+        continue;
+      }
+
+      if (z.kind === 'BORDER' && z.body && z.awakened && (z.moveVx || z.moveVy)) {
+        const nx = clamp(z.x + (z.moveVx ?? 0) * dt, 90, WORLD_WIDTH - 90);
+        const ny = clamp(z.y + (z.moveVy ?? 0) * dt, 90, WORLD_HEIGHT - 90);
+        z.x = nx;
+        z.y = ny;
+        Body.setPosition(z.body, { x: nx, y: ny });
+      } else if (z.kind === 'GAME_MASTER') {
+        const applyGM = (eff: string) => {
+          for (const o of aliveFighters) {
+            const p = o.parts.torso.body.position;
+            if (Math.abs(p.x - z.x) > z.w * 0.5 || Math.abs(p.y - z.y) > z.h * 0.5) continue;
+            if (eff === 'LOW_GRAVITY') {
+              for (const pn of BODY_PART_NAMES) {
+                const b = o.parts[pn].body;
+                Body.applyForce(b, b.position, { x: 0, y: -b.mass * 0.00072 });
+              }
+            } else if (eff === 'REVERSE') {
+              for (const pn of BODY_PART_NAMES) {
+                const b = o.parts[pn].body;
+                Body.applyForce(b, b.position, { x: 0, y: -b.mass * 0.00195 });
+              }
+            } else if (eff === 'BOUNCE') {
+              if (o.parts.torso.body.velocity.y > 2.2) {
+                this.applyImpulseToFighter(o, o.parts.torso.body.velocity.x * 0.25, -13.8);
+              }
+            } else if (eff === 'SLIPPERY') {
+              Body.setVelocity(o.parts.torso.body, { x: o.parts.torso.body.velocity.x * 1.03, y: o.parts.torso.body.velocity.y });
+            } else if (eff === 'HEAVY') {
+              for (const pn of BODY_PART_NAMES) {
+                const b = o.parts[pn].body;
+                Body.applyForce(b, b.position, { x: 0, y: b.mass * 0.00115 });
+              }
+            }
+          }
+        };
+        if (z.sub) applyGM(z.sub);
+        if (z.sub2) applyGM(z.sub2);
+      } else if (z.kind === 'INFINITY') {
+        const hw = z.w * 0.5;
+        const hh = z.h * 0.5;
+        for (const o of aliveFighters) {
+          if (o.infinityLoopCd > 0) continue;
+          const p = o.parts.torso.body.position;
+          if (Math.abs(p.y - z.y) > hh) continue;
+          if (Math.abs(p.x - z.x) > hw - 16 && Math.abs(p.x - z.x) < hw + 28) {
+            const goingRight = o.parts.torso.body.velocity.x > 0.5;
+            const goingLeft = o.parts.torso.body.velocity.x < -0.5;
+            if ((p.x > z.x && goingRight) || (p.x < z.x && goingLeft)) {
+              const shiftX = goingRight ? -(z.w - 40) : z.w - 40;
+              const accel = z.awakened && o.infinityLoopCount < GLITCH_CAPS.INFINITY_MAX_LOOPS ? 1.15 : 1.0;
+              o.infinityLoopCount = Math.min(GLITCH_CAPS.INFINITY_MAX_LOOPS, o.infinityLoopCount + 1);
+              o.infinityLoopCd = 0.22;
+              for (const pn of BODY_PART_NAMES) {
+                const b = o.parts[pn].body;
+                Body.setPosition(b, { x: b.position.x + shiftX, y: b.position.y });
+                Body.setVelocity(b, {
+                  x: clamp(b.velocity.x * accel, -GLITCH_CAPS.INFINITY_MAX_SPEED, GLITCH_CAPS.INFINITY_MAX_SPEED),
+                  y: b.velocity.y,
+                });
+              }
+            }
+          }
+        }
+        // Cross-weapon: INFINITY × Projectiles (ROCKET / CANNONBALL etc.)
+        for (const pr of this.projectiles.values()) {
+          if (Math.abs(pr.y - z.y) > hh) continue;
+          if (pr.x > z.x + hw - 10 && pr.vx > 0) {
+            pr.x = z.x - hw + 14;
+            if (pr.body) Body.setPosition(pr.body, { x: pr.x, y: pr.y });
+            if (z.awakened) pr.vx = Math.min(GLITCH_CAPS.INFINITY_MAX_SPEED, pr.vx * 1.14);
+          } else if (pr.x < z.x - hw + 10 && pr.vx < 0) {
+            pr.x = z.x + hw - 14;
+            if (pr.body) Body.setPosition(pr.body, { x: pr.x, y: pr.y });
+            if (z.awakened) pr.vx = Math.max(-GLITCH_CAPS.INFINITY_MAX_SPEED, pr.vx * 1.14);
+          }
+        }
+      } else if (z.kind === 'MOBIUS') {
+        const hw = z.w * 0.5;
+        const hh = z.h * 0.5;
+        for (const o of aliveFighters) {
+          if (o.mobiusCd > 0) continue;
+          const p = o.parts.torso.body.position;
+          if (Math.abs(p.y - z.y) <= hh && Math.abs(p.x - z.x) > hw - 18 && Math.abs(p.x - z.x) < hw + 28) {
+            const goingRight = o.parts.torso.body.velocity.x > 0.4;
+            const goingLeft = o.parts.torso.body.velocity.x < -0.4;
+            if ((p.x > z.x && goingRight) || (p.x < z.x && goingLeft)) {
+              const shiftX = goingRight ? -(z.w - 42) : z.w - 42;
+              const mirrorY = z.y - (p.y - z.y);
+              const shiftY = mirrorY - p.y;
+              o.mobiusCd = 0.28;
+              for (const pn of BODY_PART_NAMES) {
+                const b = o.parts[pn].body;
+                Body.setPosition(b, { x: b.position.x + shiftX, y: b.position.y + shiftY });
+                Body.setVelocity(b, { x: b.velocity.x, y: -b.velocity.y });
+                Body.setAngle(b, -b.angle);
+              }
+            }
+          } else if (z.awakened && Math.abs(p.x - z.x) <= hw && Math.abs(p.y - z.y) > hh - 16 && Math.abs(p.y - z.y) < hh + 24) {
+            const goingDown = o.parts.torso.body.velocity.y > 0.5;
+            const shiftY = goingDown ? -(z.h - 36) : z.h - 36;
+            o.mobiusCd = 0.28;
+            for (const pn of BODY_PART_NAMES) {
+              const b = o.parts[pn].body;
+              Body.setPosition(b, { x: b.position.x, y: b.position.y + shiftY });
+            }
+          }
+        }
+      } else if (z.kind === 'MINIWORLD') {
+        const hw = z.w * 0.5;
+        const hh = z.h * 0.5;
+        for (const o of aliveFighters) {
+          const p = o.parts.torso.body.position;
+          if (Math.abs(p.x - z.x) < hw && Math.abs(p.y - z.y) < hh) {
+            // Independent low-gravity bouncy mini-sandbox
+            for (const pn of BODY_PART_NAMES) {
+              const b = o.parts[pn].body;
+              Body.applyForce(b, b.position, { x: 0, y: -b.mass * 0.00055 });
+            }
+            if (p.y > z.y + hh - 38 && o.parts.torso.body.velocity.y > 1.2) {
+              this.applyImpulseToFighter(o, o.parts.torso.body.velocity.x * 0.4, z.awakened ? -14.5 : -10.5);
+            }
+          }
+        }
+      } else if (z.kind === 'DISTORTION') {
+        const r = z.w * 0.5;
+        for (const o of aliveFighters) {
+          const p = o.parts.torso.body.position;
+          const dx = p.x - z.x;
+          const dy = p.y - z.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 10 && d < r) {
+            // Tangential bend
+            const bend = z.awakened ? 0.00085 : 0.00052;
+            Body.applyForce(o.parts.torso.body, o.parts.torso.body.position, { x: (-dy / d) * bend, y: (dx / d) * bend });
+          }
+        }
+        for (const pr of this.projectiles.values()) {
+          const dx = pr.x - z.x;
+          const dy = pr.y - z.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 8 && d < r) {
+            const ang = 0.055;
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const nvx = pr.vx * ca - pr.vy * sa;
+            const nvy = pr.vx * sa + pr.vy * ca;
+            pr.vx = nvx;
+            pr.vy = nvy;
+            if (pr.body) Body.setVelocity(pr.body, { x: nvx, y: nvy });
+          }
+        }
+        if (z.awakened) {
+          z.pulseAccum = (z.pulseAccum ?? 0) + dt;
+          if (z.pulseAccum >= 1.25) {
+            z.pulseAccum = 0;
+            this.applyRadialBlast(z.x, z.y, r * 1.1, 8, z.ownerId, z.color, false);
+          }
+        }
+      } else if (z.kind === 'COLOR_REWRITE' && z.sub) {
+        const col = z.sub as ColorGodColor;
+        const hw = z.w * 0.5;
+        const hh = z.h * 0.5;
+        for (const o of aliveFighters) {
+          const p = o.parts.torso.body.position;
+          if (Math.abs(p.x - z.x) > hw || Math.abs(p.y - z.y) > hh) continue;
+          if (col === 'RED' && o.id !== z.ownerId) {
+            this.addVelocityImpulse(o.parts.torso.body, Math.sign(p.x - z.x || 1) * 0.65, -0.2);
+          } else if (col === 'BLUE') {
+            Body.setVelocity(o.parts.torso.body, { x: o.parts.torso.body.velocity.x * 1.03, y: o.parts.torso.body.velocity.y });
+          } else if (col === 'YELLOW' && o.parts.torso.body.velocity.y > 1.5) {
+            this.applyImpulseToFighter(o, o.parts.torso.body.velocity.x * 0.3, -15);
+          } else if (col === 'GREEN') {
+            Body.setVelocity(o.parts.torso.body, { x: o.parts.torso.body.velocity.x * 0.88, y: o.parts.torso.body.velocity.y });
+          } else if (col === 'PURPLE') {
+            for (const pn of BODY_PART_NAMES) {
+              const b = o.parts[pn].body;
+              Body.applyForce(b, b.position, { x: 0, y: b.mass * 0.001 });
+            }
+          } else if (col === 'ORANGE') {
+            Body.setVelocity(o.parts.torso.body, { x: o.parts.torso.body.velocity.x * 0.82, y: o.parts.torso.body.velocity.y * 0.82 });
+          } else if (col === 'WHITE') {
+            for (const pn of BODY_PART_NAMES) {
+              const b = o.parts[pn].body;
+              Body.applyForce(b, b.position, { x: 0, y: -b.mass * 0.00085 });
+            }
+          } else if (col === 'BLACK' && o.id !== z.ownerId) {
+            const dx = z.x - p.x;
+            const dy = z.y - p.y;
+            const l = Math.hypot(dx, dy) || 1;
+            this.addVelocityImpulse(o.parts.torso.body, (dx / l) * 0.55, (dy / l) * 0.35);
+          }
+        }
+      }
     }
   }
 
@@ -4695,6 +6566,9 @@ export class GameEngine {
     const debuff = f.statuses.find((s) => s.kind === 'WEIGHT_DEBUFF');
     if (debuff?.value) scales.push(debuff.value);
     if (f.statueTimer > 0) scales.push(2.4);
+    if (f.ruleContract === 'HEAVY') scales.push(2.8);
+    else if (f.ruleContract === 'FRAGILE') scales.push(0.55);
+    scales.push(this.applyPatchModsToScale(f, 'MASS'));
     const finalMassScale = MassModifier.combine(scales);
     f.massScale = finalMassScale;
     for (const pn of BODY_PART_NAMES) {
@@ -4758,7 +6632,18 @@ export class GameEngine {
       }
     }
 
-    // 3. RestitutionModifier & FrictionModifier (RUBBER, ICE slide, iceZones, paintPatches)
+    // 3. RestitutionModifier & FrictionModifier (RUBBER, ICE slide, iceZones, paintPatches, PATCH_NOTE)
+    const patchGravMul = this.applyPatchModsToScale(f, 'GRAVITY');
+    if (Math.abs(patchGravMul - 1.0) > 0.02 && !f.suctionActive) {
+      const extraFyFactor = worldGravY * (patchGravMul - 1.0) * gravScale;
+      for (const pn of BODY_PART_NAMES) {
+        const b = f.parts[pn].body;
+        const sf = ForceAccumulator.safeForce(0, b.mass * extraFyFactor, b.mass);
+        Body.applyForce(b, b.position, sf);
+      }
+    }
+    const patchFricMul = this.applyPatchModsToScale(f, 'FRICTION');
+    const patchRestMul = this.applyPatchModsToScale(f, 'RESTITUTION');
     const onIce = f.iceSlideMode || this.iceZones.some((z) => Math.abs(torso.position.x - z.x) < z.w * 0.56 && Math.abs(torso.position.y - z.y) < z.h * 0.5 + 62);
     if (f.suctionActive && onIce) {
       // Cross-weapon: SUCTION × ICE reduces grip slightly!
@@ -4767,9 +6652,10 @@ export class GameEngine {
       }
     }
     const baseFric = this.hasAnomaly('ICE_WORLD') ? 0.04 : 0.6;
-    const fric = FrictionModifier.resolve(baseFric, [onIce ? 0.08 : 1.0]);
+    const fric = FrictionModifier.resolve(baseFric, [onIce ? 0.08 : 1.0, patchFricMul]);
     const restAdd = f.rubberOn ? 0.84 : 0;
-    const finalRest = RestitutionModifier.resolve(this.hasAnomaly('SUPER_BOUNCE') ? 0.65 : 0.14, restAdd);
+    const baseRest = (this.hasAnomaly('SUPER_BOUNCE') ? 0.65 : 0.14) * patchRestMul;
+    const finalRest = RestitutionModifier.resolve(baseRest, restAdd);
     for (const pn of BODY_PART_NAMES) {
       const b = f.parts[pn].body;
       b.friction = fric;
@@ -4868,6 +6754,7 @@ export class GameEngine {
   }
 
   private updateV11WorldSystems(dt: number, aliveFighters: InternalFighter[]): void {
+    this.updateGlitchWorldSystems(dt, aliveFighters);
     // 1. Portals (preserve vel/spin, per-target CD, buried-exit guard)
     for (let i = this.portals.length - 1; i >= 0; i -= 1) {
       const pt = this.portals[i];
@@ -5630,6 +7517,26 @@ export class GameEngine {
         mirroring: f.mirrorTimer > 0,
         fallingFast: f.fallingFast,
         celebrating: this.phase === 'ROUND_END' && this.lastWinnerIds.has(f.id),
+        ...(f.glitchEnergy < GLITCH_CAPS.COMMAND_MAX_ENERGY || f.chosenWeapon === 'COMMAND' ? { glitchEnergy: Math.round(f.glitchEnergy) } : {}),
+        ...(f.glitchMode ? { glitchMode: f.glitchMode } : {}),
+        ...(f.dimensionLayer ? { dimensionLayer: f.dimensionLayer } : {}),
+        ...(f.nullPart ? { nullPart: f.nullPart } : {}),
+        ...(f.loadingTimer > 0 ? { loadingTimer: r2(f.loadingTimer) } : {}),
+        ...(f.oppositeTimer > 0 ? { oppositeActive: true } : {}),
+        ...(() => {
+          let c = 0;
+          for (let i = 0; i < this.glitchLinks.length; i += 1) {
+            if (this.glitchLinks[i].ownerId === f.id) c += 1;
+          }
+          return c > 0 ? { causalCount: c } : {};
+        })(),
+        ...(f.ruleContract ? { ruleContract: f.ruleContract } : {}),
+        ...(f.saveState ? { saveReady: true, saveGhostX: r1(f.saveState.torsoX), saveGhostY: r1(f.saveState.torsoY) } : {}),
+        ...(f.inventoryItems.length > 0 ? { inventoryCount: f.inventoryItems.length } : {}),
+        ...(heldW?.type === 'HEALTH_BAR' ? { hpBarMode: f.hpBarMode, hpBarScale: r2(clamp(f.hp / Math.max(1, f.maxHp), 0.25, 1.0)) } : {}),
+        ...(heldW?.type === 'COLOR_GOD' || f.colorGodColor !== 'WHITE' ? { colorGodColor: f.colorGodColor } : {}),
+        ...(f.chanceLabel ? { chanceLabel: f.chanceLabel } : {}),
+        ...(f.patchSummary ? { patchSummary: f.patchSummary } : {}),
         parts: BODY_PART_NAMES.map((pn) => {
           const pm = f.parts[pn];
           return {
@@ -5824,6 +7731,57 @@ export class GameEngine {
       iceZones,
       timeZones,
       clones,
+      ...(this.glitchZones.length > 0
+        ? {
+            glitchZones: this.glitchZones.map((z): GlitchZoneSnapshot => ({
+              id: z.id,
+              kind: z.kind,
+              ownerId: z.ownerId,
+              x: r1(z.x),
+              y: r1(z.y),
+              w: r1(z.w),
+              h: r1(z.h),
+              a: r2(z.a),
+              life: r1(z.life),
+              maxLife: z.maxLife,
+              color: z.color,
+              ...(z.label ? { label: z.label } : {}),
+              ...(z.sub ? { sub: z.sub } : {}),
+              ...(z.awakened ? { awakened: true } : {}),
+            })),
+          }
+        : {}),
+      ...(this.glitchLinks.length > 0
+        ? {
+            glitchLinks: this.glitchLinks
+              .map((l): GlitchLinkSnapshot | null => {
+                const a = this.fighters.get(l.ownerId);
+                const b = this.fighters.get(l.targetId);
+                if (!a || !b) return null;
+                return {
+                  x1: r1(a.parts.torso.body.position.x),
+                  y1: r1(a.parts.torso.body.position.y),
+                  x2: r1(b.parts.torso.body.position.x),
+                  y2: r1(b.parts.torso.body.position.y),
+                  kind: 'CAUSALITY',
+                  color: l.color,
+                };
+              })
+              .filter((x): x is GlitchLinkSnapshot => Boolean(x)),
+          }
+        : {}),
+      ...(this.predictionArcs.length > 0
+        ? {
+            predictionArcs: this.predictionArcs.map((a): PredictionArcSnapshot => ({
+              ownerId: a.ownerId,
+              points: a.points.map((pt) => ({ x: r1(pt.x), y: r1(pt.y) })),
+              color: a.color,
+              selected: a.selected,
+            })),
+          }
+        : {}),
+      ...(this.cameraShakeTimer > 0 ? { cameraShakeBurst: r2(this.cameraShakeTimer / GLITCH_CAPS.CAMERA_SHAKE_SEC) } : {}),
+      ...(this.colorGodWorldColor ? { colorGodWorldColor: COLOR_GOD_HEX[this.colorGodWorldColor] } : {}),
       events: includeEvents ? this.drainEvents() : [],
       ...(this.phase === 'RESULTS' ? { stats: this.getMatchStats() } : {}),
     };

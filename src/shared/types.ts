@@ -68,7 +68,33 @@ export type WeaponId =
   | 'SWAP'
   | 'ERASER'
   | 'PAINT'
-  | 'EMPTY_HAND';
+  | 'EMPTY_HAND'
+  // CHAOS GLITCH UPDATE (25 ultra-special weapons)
+  | 'SAVE_FILE'
+  | 'PAUSE'
+  | 'GAME_MASTER'
+  | 'BORDER'
+  | 'NULL_CUBE'
+  | 'PATCH_NOTE'
+  | 'DIMENSION'
+  | 'INFINITY'
+  | 'MOBIUS'
+  | 'MINIWORLD'
+  | 'TEXT_BOOK'
+  | 'COMMAND'
+  | 'LOADING'
+  | 'DISTORTION'
+  | 'PARALLEL'
+  | 'OPPOSITE'
+  | 'CAUSALITY'
+  | 'POSSIBILITY'
+  | 'NOTHING'
+  | 'CHANCE'
+  | 'HEALTH_BAR'
+  | 'INVENTORY'
+  | 'CAMERA_SHAKE'
+  | 'RULEBOOK'
+  | 'COLOR_GOD';
 
 export type WeaponCategory =
   | 'ALL'
@@ -177,6 +203,8 @@ export interface FighterInput {
   limp: boolean; // Shift
   interact: boolean; // F pickup / drop-throw weapon
   drawPoints?: Array<{ x: number; y: number }>; // PENCIL stroke (sanitized server-side)
+  glitchOption?: string; // Whitelisted selector value (sanitized server-side)
+  glitchChain?: string[]; // COMMAND 100% max-3 whitelisted command chain
   seq?: number;
 }
 
@@ -313,6 +341,25 @@ export interface FighterSnapshot {
   mirroring: boolean;
   fallingFast: boolean;
   celebrating: boolean;
+  // CHAOS GLITCH compact optional state (omitted when inactive)
+  glitchEnergy?: number;
+  glitchMode?: string;
+  glitchSub?: string;
+  dimensionLayer?: number; // 0 = normal, 1 = pocket dimension
+  nullPart?: string; // 'ARMS' | 'LEGS' | 'TORSO' | 'FULL'
+  loadingTimer?: number;
+  oppositeActive?: boolean;
+  causalCount?: number;
+  ruleContract?: string;
+  saveReady?: boolean;
+  saveGhostX?: number;
+  saveGhostY?: number;
+  inventoryCount?: number;
+  hpBarMode?: 'SWORD' | 'SHIELD';
+  hpBarScale?: number;
+  colorGodColor?: string;
+  chanceLabel?: string;
+  patchSummary?: string;
   parts: PartSnapshot[];
 }
 
@@ -467,6 +514,51 @@ export interface CloneSnapshot {
   parts: PartSnapshot[];
 }
 
+export type GlitchZoneKind =
+  | 'GAME_MASTER'
+  | 'BORDER'
+  | 'INFINITY'
+  | 'MOBIUS'
+  | 'MINIWORLD'
+  | 'DISTORTION'
+  | 'NOTHING'
+  | 'TEXT_BOOK'
+  | 'COLOR_REWRITE'
+  | 'PAUSE_FIELD';
+
+export interface GlitchZoneSnapshot {
+  id: string;
+  kind: GlitchZoneKind;
+  ownerId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  a: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  label?: string;
+  sub?: string;
+  awakened?: boolean;
+}
+
+export interface GlitchLinkSnapshot {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  kind: 'CAUSALITY' | 'PARALLEL' | 'SAVE' | 'DIMENSION';
+  color: string;
+}
+
+export interface PredictionArcSnapshot {
+  ownerId: string;
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  selected?: boolean;
+}
+
 export type GameEvent =
   | { type: 'ink'; x: number; y: number; vx: number; vy: number; color: string; count: number; forceColor?: boolean; size?: number }
   | { type: 'splat'; platformId: string; lx: number; ly: number; r: number; color: string }
@@ -549,6 +641,11 @@ export interface WorldSnapshot {
   iceZones?: IceZoneSnapshot[];
   timeZones?: TimeZoneSnapshot[];
   clones?: CloneSnapshot[];
+  glitchZones?: GlitchZoneSnapshot[];
+  glitchLinks?: GlitchLinkSnapshot[];
+  predictionArcs?: PredictionArcSnapshot[];
+  cameraShakeBurst?: number;
+  colorGodWorldColor?: string;
   events: GameEvent[];
   stats?: PlayerMatchStat[];
 }

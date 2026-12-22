@@ -313,6 +313,7 @@ export default function App() {
             setDummyAggressive(next);
             controllerRef.current?.setTrainingDummyAggressive(next);
           }}
+          onGlitchOption={(opt, wid) => controllerRef.current?.setGlitchOption(opt, wid)}
         />
       )}
 

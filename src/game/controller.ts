@@ -147,6 +147,20 @@ export interface HudSnapshot {
     inAttackRange: boolean;
     inGrabRange: boolean;
     pickupNearby: boolean;
+    glitchEnergy?: number;
+    glitchMode?: string;
+    saveReady?: boolean;
+    inventoryCount?: number;
+    dimensionLayer?: number;
+    nullPart?: string;
+    loadingTimer?: number;
+    oppositeActive?: boolean;
+    ruleContract?: string;
+    hpBarMode?: 'SWORD' | 'SHIELD';
+    colorGodColor?: string;
+    chanceLabel?: string;
+    patchSummary?: string;
+    causalCount?: number;
   } | null;
 }
 
@@ -362,6 +376,9 @@ export class GameController {
   private autoPickupPulseUntil = 0;
   private manualThrowSuppressUntil = 0;
   private inputEnabled = false;
+  private selectedGlitchOption: string | null = null;
+  private selectedGlitchOptionWeapon: WeaponId | null = null;
+  private selectedGlitchChain: string[] = [];
 
   constructor(canvas: HTMLCanvasElement, settings: UserSettings, callbacks: ControllerCallbacks) {
     this.canvas = canvas;
@@ -483,6 +500,21 @@ export class GameController {
 
   public setTouchAimPreview(gesture: TouchAimGesture | null): void {
     this.touchAimGesture = gesture;
+  }
+
+  public setGlitchOption(opt: string | null, weaponId?: WeaponId): void {
+    this.selectedGlitchOption = opt;
+    this.selectedGlitchOptionWeapon = opt ? (weaponId ?? null) : null;
+  }
+
+  public toggleGlitchChain(cmd: string): void {
+    if (this.selectedGlitchChain.includes(cmd)) {
+      this.selectedGlitchChain = this.selectedGlitchChain.filter((c) => c !== cmd);
+    } else if (this.selectedGlitchChain.length < 2) {
+      this.selectedGlitchChain = [...this.selectedGlitchChain, cmd];
+    } else {
+      this.selectedGlitchChain = [this.selectedGlitchChain[1], cmd];
+    }
   }
 
   public lockTouchAimAngle(angle?: number, autoAim = false, durationMs = 130): void {
@@ -1300,6 +1332,23 @@ export class GameController {
       inp.aimAngle = mx > 0 ? 0 : Math.PI;
     }
 
+    const heldWType =
+      snap && this.localPlayerId
+        ? snap.fighters.find((f) => f.id === this.localPlayerId)?.heldWeaponType ?? null
+        : null;
+    if (inp.modeSwitch) {
+      this.selectedGlitchOption = null;
+      this.selectedGlitchOptionWeapon = null;
+    } else if (
+      this.selectedGlitchOption &&
+      (!this.selectedGlitchOptionWeapon || this.selectedGlitchOptionWeapon === heldWType)
+    ) {
+      inp.glitchOption = this.selectedGlitchOption;
+    }
+    if (heldWType === 'COMMAND' && this.selectedGlitchChain.length > 0) {
+      inp.glitchChain = [...this.selectedGlitchChain];
+    }
+
     this.inputSeq += 1;
     inp.seq = this.inputSeq;
     return inp;
@@ -1443,8 +1492,22 @@ export class GameController {
               limp: me.limp,
               stunTimer: me.stunTimer,
               inAttackRange: Boolean(nearest && nearest.dist <= 190),
-              inGrabRange: Boolean(nearest && nearest.dist <= 95),
+              inGrabRange: Boolean(nearest && nearest.dist <= (me.heldWeaponType ? 95 : 122)),
               pickupNearby: Boolean(pickup),
+              glitchEnergy: me.glitchEnergy,
+              glitchMode: me.glitchMode,
+              saveReady: me.saveReady,
+              inventoryCount: me.inventoryCount,
+              dimensionLayer: me.dimensionLayer,
+              nullPart: me.nullPart,
+              loadingTimer: me.loadingTimer,
+              oppositeActive: me.oppositeActive,
+              ruleContract: me.ruleContract,
+              hpBarMode: me.hpBarMode,
+              colorGodColor: me.colorGodColor,
+              chanceLabel: me.chanceLabel,
+              patchSummary: me.patchSummary,
+              causalCount: me.causalCount,
             };
           })()
         : null,
@@ -1465,6 +1528,8 @@ export class GameController {
       inp.polarityFlip !== prev.polarityFlip ||
       inp.limp !== prev.limp ||
       inp.interact !== prev.interact ||
+      inp.glitchOption !== prev.glitchOption ||
+      (inp.glitchChain?.join(',') ?? '') !== (prev.glitchChain?.join(',') ?? '') ||
       Math.abs(inp.moveX - prev.moveX) > 0.04;
     if (discreteChanged) return elapsedMs >= 16;
     const aimDelta = Math.abs(Math.atan2(Math.sin(inp.aimAngle - prev.aimAngle), Math.cos(inp.aimAngle - prev.aimAngle)));

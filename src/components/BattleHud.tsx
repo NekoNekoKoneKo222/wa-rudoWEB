@@ -3,6 +3,7 @@ import { ANOMALIES_BY_ID } from '../shared/anomalies.ts';
 import { getHudAccent, lerpHex } from '../shared/color.ts';
 import type { WeaponId } from '../shared/types.ts';
 import { WEAPON_LIST, WEAPONS_BY_ID } from '../shared/weapons.ts';
+import { getWeaponSelectorOptions, isSelectorGlitchWeapon } from '../shared/glitch.ts';
 import type { ConnectionStatus, HudSnapshot } from '../game/controller.ts';
 import { WeaponIcon } from './WeaponIcon.tsx';
 
@@ -20,6 +21,7 @@ interface BattleHudProps {
   onTrainingColor: (level: number, overcolor?: boolean) => void;
   onTrainingResetDummy: () => void;
   onToggleDummyAggressive: () => void;
+  onGlitchOption?: (opt: string, weaponId: WeaponId) => void;
 }
 
 function fmtClock(sec: number): string {
@@ -43,12 +45,16 @@ export function BattleHud({
   onTrainingColor,
   onTrainingResetDummy,
   onToggleDummyAggressive,
+  onGlitchOption,
 }: BattleHudProps) {
   const accent = getHudAccent(hud.colorLevel, hud.overcolor);
   const loc = hud.local;
   const activeWeaponId: WeaponId = loc?.heldWeaponType ?? 'EMPTY_HAND';
   const weaponDef = WEAPONS_BY_ID[activeWeaponId];
   const colorMix = Math.min(1, Math.max(0, (hud.colorLevel - 20) / 55));
+  const selectorOptions = isSelectorGlitchWeapon(activeWeaponId)
+    ? getWeaponSelectorOptions(activeWeaponId, hud.colorLevel, hud.overcolor)
+    : [];
 
   return (
     <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
@@ -297,7 +303,26 @@ export function BattleHud({
             {loc.remoteJumpInverted ? ' (跳躍逆)' : ''}
           </div>
         )}
-        {loc && (loc.frozen || loc.glued || loc.gravActive || loc.rubberOn || loc.wheelOn || loc.statueActive || loc.propellerActive || loc.puppetActive || activeWeaponId === 'WEIGHT' || activeWeaponId === 'BONELESS' || activeWeaponId === 'PAINT' || activeWeaponId === 'ERASER' || activeWeaponId === 'ICE') && (
+        {loc && selectorOptions.length > 0 && (
+          <div className="pointer-events-auto ink-box-sm px-1.5 py-1 flex flex-wrap items-center justify-center gap-1 text-[10px] font-mono-num font-bold bg-[#F5F4EE]">
+            {selectorOptions.map((opt) => {
+              const active = loc.glitchMode === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onGlitchOption?.(opt.value, activeWeaponId)}
+                  className={`px-1.5 py-0.5 border border-[#111113] leading-none touch-manipulation select-none ${
+                    active ? 'bg-[#111113] text-[#F5F4EE]' : 'bg-white text-[#111113] hover:bg-[#E4E4E7]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {loc && (loc.frozen || loc.glued || loc.gravActive || loc.rubberOn || loc.wheelOn || loc.statueActive || loc.propellerActive || loc.puppetActive || activeWeaponId === 'WEIGHT' || activeWeaponId === 'BONELESS' || activeWeaponId === 'PAINT' || activeWeaponId === 'ERASER' || activeWeaponId === 'ICE' || activeWeaponId === 'COMMAND' || loc.saveReady || (loc.inventoryCount ?? 0) > 0 || loc.dimensionLayer || loc.nullPart || (loc.loadingTimer ?? 0) > 0 || loc.oppositeActive || loc.ruleContract || loc.patchSummary || loc.chanceLabel) && (
           <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-mono-num font-bold">
             {loc.frozen && (
               <span className="ink-box-sm px-1.5 py-0.5 bg-[#0EA5E9] text-white leading-none">
@@ -362,6 +387,56 @@ export function BattleHud({
             {loc.puppetActive && (
               <span className="ink-box-sm px-1.5 py-0.5 bg-[#A855F7] text-white leading-none">
                 操り中
+              </span>
+            )}
+            {activeWeaponId === 'COMMAND' && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#09090B] text-[#22C55E] leading-none">
+                ENERGY {Math.round(loc.glitchEnergy ?? 100)}
+              </span>
+            )}
+            {loc.saveReady && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#06B6D4] text-white leading-none">
+                SAVE READY
+              </span>
+            )}
+            {(loc.inventoryCount ?? 0) > 0 && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#F5F4EE] text-[#111113] leading-none">
+                INV {loc.inventoryCount}
+              </span>
+            )}
+            {loc.dimensionLayer === 1 && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#7C3AED] text-white leading-none">
+                別次元
+              </span>
+            )}
+            {loc.nullPart && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#27272A] text-white leading-none">
+                NULL: {loc.nullPart}
+              </span>
+            )}
+            {(loc.loadingTimer ?? 0) > 0 && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#F59E0B] text-[#111113] leading-none">
+                LOADING {loc.loadingTimer?.toFixed(1)}s
+              </span>
+            )}
+            {loc.oppositeActive && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#9333EA] text-white leading-none">
+                反転中
+              </span>
+            )}
+            {loc.ruleContract && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#111113] text-[#FACC15] leading-none">
+                契約: {loc.ruleContract}
+              </span>
+            )}
+            {loc.patchSummary && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#16A34A] text-white leading-none">
+                {loc.patchSummary}
+              </span>
+            )}
+            {loc.chanceLabel && (
+              <span className="ink-box-sm px-1.5 py-0.5 bg-[#D92638] text-white leading-none">
+                {loc.chanceLabel}
               </span>
             )}
           </div>
@@ -436,7 +511,7 @@ export function BattleHud({
               <div className="hidden md:flex flex-col text-[10px] font-mono-num text-[#52525B] leading-snug pl-2 border-l border-[#111113]/20">
                 <span>AD 移動 · SPACE 跳躍</span>
                 <span>左 攻撃/武器 · 右 つかみ/投げ · F 拾う</span>
-                <span>{activeWeaponId === 'SUCTION' ? 'Q 吸着ON/OFF · R 精密/平均 · E 反転 · SHIFT 脱力' : ['WEIGHT', 'BONELESS', 'PAINT', 'ICE', 'GRAVITY'].includes(activeWeaponId) ? 'Q 能力 · R モード切替 · E 反転 · SHIFT 脱力' : 'Q 能力 · E 反転 · SHIFT 脱力'}</span>
+                <span>{activeWeaponId === 'SUCTION' ? 'Q 吸着ON/OFF · R 精密/平均 · E 反転 · SHIFT 脱力' : ['WEIGHT', 'BONELESS', 'PAINT', 'ICE', 'GRAVITY'].includes(activeWeaponId) || isSelectorGlitchWeapon(activeWeaponId) || activeWeaponId === 'HEALTH_BAR' || activeWeaponId === 'INVENTORY' ? 'Q 能力 · R 切替 · E 反転 · SHIFT 脱力' : 'Q 能力 · E 反転 · SHIFT 脱力'}</span>
               </div>
             )}
           </div>

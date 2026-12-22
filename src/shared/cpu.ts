@@ -1,6 +1,14 @@
 import { WORLD_HEIGHT, WORLD_WIDTH, createEmptyInput } from './types.ts';
 import type { CpuDifficulty, FighterInput } from './types.ts';
 import { WEAPONS_BY_ID } from './weapons.ts';
+import {
+  COLOR_GOD_COLORS,
+  COMMAND_LIST,
+  GAME_MASTER_MODES,
+  PATCH_STATS,
+  RULE_CONTRACTS,
+  TEXT_WORDS,
+} from './glitch.ts';
 import type { GameEngine, InternalFighter, InternalPlatform, InternalWeapon } from './engine.ts';
 
 export interface CpuMemory {
@@ -130,6 +138,13 @@ export function computeCpuInput(
       // Aim opposite center to recoil back onto the arena!
       inp.aimAngle = Math.atan2(pos.y - WORLD_HEIGHT * 0.4, pos.x - WORLD_WIDTH * 0.5);
       inp.ability = f.abilityCd <= 0;
+    } else if (heldType === 'SAVE_FILE' && f.saveState && f.abilityCd <= 0) {
+      inp.ability = true;
+    } else if ((heldType === 'POSSIBILITY' || heldType === 'PARALLEL') && f.abilityCd <= 0) {
+      inp.aimAngle = Math.atan2(WORLD_HEIGHT * 0.42 - pos.y, WORLD_WIDTH * 0.5 - pos.x);
+      inp.ability = true;
+    } else if (heldType === 'NULL_CUBE' && f.abilityCd <= 0) {
+      inp.ability = true;
     }
     mem.cached = inp;
     return inp;
@@ -255,6 +270,39 @@ export function computeCpuInput(
       if (f.impact > 90 && bestDist < 420) inp.ability = true;
     } else if (heldType === 'PAINT') {
       if (Math.random() < 0.28) inp.modeSwitch = true;
+      inp.ability = true;
+    } else if (heldType === 'SAVE_FILE') {
+      if (!f.saveState && floorHere && f.impact < 45) inp.ability = true;
+      else if (f.saveState && f.impact > 110) inp.ability = true;
+    } else if (heldType === 'PAUSE' || heldType === 'LOADING') {
+      if (bestDist < 280) inp.ability = true;
+    } else if (heldType === 'OPPOSITE' || heldType === 'CAUSALITY' || heldType === 'DIMENSION' || heldType === 'NULL_CUBE') {
+      if (bestDist < 240) inp.ability = true;
+    } else if (heldType === 'GAME_MASTER') {
+      inp.glitchOption = GAME_MASTER_MODES[Math.floor(Math.random() * GAME_MASTER_MODES.length)];
+      inp.ability = true;
+    } else if (heldType === 'PATCH_NOTE') {
+      inp.glitchOption = PATCH_STATS[Math.floor(Math.random() * PATCH_STATS.length)];
+      inp.ability = true;
+    } else if (heldType === 'TEXT_BOOK') {
+      inp.glitchOption = TEXT_WORDS[Math.floor(Math.random() * TEXT_WORDS.length)];
+      inp.ability = true;
+    } else if (heldType === 'COMMAND') {
+      inp.glitchOption = COMMAND_LIST[Math.floor(Math.random() * COMMAND_LIST.length)];
+      if (f.glitchEnergy >= 25) inp.ability = true;
+    } else if (heldType === 'RULEBOOK') {
+      inp.glitchOption = RULE_CONTRACTS[Math.floor(Math.random() * RULE_CONTRACTS.length)];
+      inp.ability = true;
+    } else if (heldType === 'COLOR_GOD') {
+      inp.glitchOption = COLOR_GOD_COLORS[Math.floor(Math.random() * COLOR_GOD_COLORS.length)];
+      inp.ability = true;
+    } else if (heldType === 'HEALTH_BAR') {
+      if (f.hp < f.maxHp * 0.45 && f.hpBarMode !== 'SHIELD' && Math.random() < 0.65) {
+        inp.modeSwitch = true;
+      }
+      inp.ability = true;
+    } else if (heldType === 'INVENTORY') {
+      if (f.inventoryItems.length > 0 && Math.random() < 0.55) inp.modeSwitch = true;
       inp.ability = true;
     } else {
       inp.ability = true;
