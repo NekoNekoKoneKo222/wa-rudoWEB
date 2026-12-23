@@ -1,588 +1,426 @@
-import { useState } from 'react';
-import { ArrowLeft, Check, Copy, Minus, Plus, Shuffle, UserPlus, Users } from 'lucide-react';
-import { ANOMALY_LIST } from '../shared/anomalies.ts';
-import { MAP_LIST } from '../shared/maps.ts';
-import type { CpuDifficulty, GameMode, MapId, RoomSettings, RoomState } from '../shared/types.ts';
-import type { ConnectionStatus } from '../game/controller.ts';
-import { MapPreview } from './MapPreview.tsx';
-import { WeaponIcon } from './WeaponIcon.tsx';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Copy, Check, Play, Users, Plus, LogIn, Zap, Eye, RefreshCw } from 'lucide-react';
+import {
+  CpuDifficulty,
+  GameMode,
+  MapId,
+  MODE_INFO,
+  PlayerCustomization,
+  PublicRoomSummary,
+  RoomInfo,
+} from '../../shared/types';
+import { MAP_LIST, MAPS } from '../../shared/maps';
+import { WEAPONS } from '../../shared/weapons';
+import { WeaponIcon } from './WeaponIcon';
 
 interface LobbyScreenProps {
-  room: RoomState | null;
-  localPlayerId: string | null;
-  connectionStatus: ConnectionStatus;
-  connectionError: string | null;
-  initialJoinCode: string;
-  onBack: () => void;
-  onOpenLocal: (mode: GameMode) => void;
-  onCreateOnline: (mode: GameMode) => Promise<{ ok: boolean; error?: string }>;
-  onJoinOnline: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  room: RoomInfo | null;
+  selfId: string | null;
+  connected: boolean;
+  customization: PlayerCustomization;
+  errorMsg: string | null;
+  publicRooms: PublicRoomSummary[];
+  onRefreshRooms: () => void;
+  onCreateRoom: () => void;
+  onJoinRoom: (code: string) => void;
+  onSpectateRoom: (code: string) => void;
+  onQuickMatch: () => void;
   onLeaveRoom: () => void;
-  onUpdateSettings: (patch: Partial<RoomSettings>) => void;
-  onAddCpu: () => void;
-  onRemoveCpu: (id?: string) => void;
-  onSwapTeam: (targetId?: string) => void;
-  onToggleReady: () => void;
-  onStartMatch: () => Promise<{ ok: boolean; error?: string }>;
+  onBackTitle: () => void;
+  onOpenWeapons: () => void;
+  onToggleReady: (ready: boolean) => void;
+  onSwitchTeam: (team: number) => void;
+  onUpdateSettings: (settings: Partial<{
+    mode: GameMode;
+    mapId: MapId;
+    cpuFill: boolean;
+    cpuDifficulty: CpuDifficulty;
+    casualEvents: boolean;
+    targetPlayers: number;
+  }>) => void;
+  onStartMatch: () => void;
 }
-
-const MODES: Array<{ id: GameMode; label: string; desc: string }> = [
-  { id: 'QUICK', label: 'QUICK BATTLE', desc: '最大5分・5点先取の個人戦' },
-  { id: 'TEAM', label: 'TEAM BATTLE', desc: 'TEAM A vs B の2チーム戦' },
-  { id: 'FREE', label: 'FREE BATTLE', desc: '人数・時間・異常ルールを自由設定' },
-  { id: 'TRAINING', label: 'TRAINING', desc: '武器・色彩覚醒の自由練習' },
-];
 
 export function LobbyScreen({
   room,
-  localPlayerId,
-  connectionStatus,
-  connectionError,
-  initialJoinCode,
-  onBack,
-  onOpenLocal,
-  onCreateOnline,
-  onJoinOnline,
+  selfId,
+  connected,
+  errorMsg,
+  publicRooms,
+  onRefreshRooms,
+  onCreateRoom,
+  onJoinRoom,
+  onSpectateRoom,
+  onQuickMatch,
   onLeaveRoom,
-  onUpdateSettings,
-  onAddCpu,
-  onRemoveCpu,
-  onSwapTeam,
+  onBackTitle,
+  onOpenWeapons,
   onToggleReady,
+  onSwitchTeam,
+  onUpdateSettings,
   onStartMatch,
 }: LobbyScreenProps) {
-  const [joinCode, setJoinCode] = useState(initialJoinCode);
-  const [busy, setBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [joinCode, setJoinCode] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const handleCreate = async (mode: GameMode) => {
-    setBusy(true);
-    setErrorMsg(null);
-    const res = await onCreateOnline(mode);
-    setBusy(false);
-    if (!res.ok) setErrorMsg(res.error ?? '作成に失敗しました。');
-  };
+  useEffect(() => {
+    if (!room && connected) {
+      onRefreshRooms();
+      const timer = window.setInterval(onRefreshRooms, 5000);
+      return () => window.clearInterval(timer);
+    }
+  }, [room, connected, onRefreshRooms]);
 
-  const handleJoin = async () => {
-    setBusy(true);
-    setErrorMsg(null);
-    const res = await onJoinOnline(joinCode);
-    setBusy(false);
-    if (!res.ok) setErrorMsg(res.error ?? '参加に失敗しました。');
-  };
+  const isHost = room && selfId ? room.hostId === selfId : false;
+  const selfPlayer = room?.players.find((p) => p.id === selfId);
 
-  const handleStart = async () => {
-    setErrorMsg(null);
-    const res = await onStartMatch();
-    if (!res.ok) setErrorMsg(res.error ?? '試合を開始できませんでした。');
-  };
-
-  const copyCode = async (code: string) => {
+  const copyCode = async () => {
+    if (!room) return;
     try {
-      const url = `${window.location.origin}${window.location.pathname}?room=${code}`;
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(room.code);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Ignore clipboard failures
+      // ignore clipboard errors
     }
   };
 
-  // Mode / Entry chooser when not yet inside a room
-  if (!room) {
-    return (
-      <div className="absolute inset-0 bg-[#F5F4EE]/92 flex flex-col p-4 sm:p-8 overflow-hidden">
-        <div className="max-w-5xl w-full mx-auto flex flex-col h-full">
-          <div className="flex items-center justify-between gap-4 pb-4 border-b-2 border-[#111113]">
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#0F241B]/92 p-3 sm:p-6">
+      <div className="chalk-surface flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-sm">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-[#F2F0E6]/25 px-5 py-3.5">
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={onBack}
-              className="ink-btn bg-[#F5F4EE] text-[#111113] h-10 px-4 flex items-center gap-2 text-sm font-bold whitespace-nowrap"
+              onClick={room ? onLeaveRoom : onBackTitle}
+              className="chalk-btn flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm"
+              aria-label="戻る"
             >
-              <ArrowLeft size={16} />
-              <span>戻る</span>
+              <ArrowLeft className="h-4 w-4" />
             </button>
-            <h2 className="font-display text-2xl sm:text-3xl tracking-tight">PLAY</h2>
-            <div className="w-20" />
+            <div>
+              <h2 className="text-2xl font-bold leading-none text-[#F7D560]" style={{ fontFamily: 'var(--font-display)' }}>
+                ONLINE LOBBY
+              </h2>
+              <div className="mt-1 text-xs text-[#F2F0E6]/70">
+                {connected ? 'サーバー接続済み · 最大8人対戦 / 観戦対応' : 'サーバーに接続中...'}
+              </div>
+            </div>
           </div>
 
-          <div className="ink-scroll flex-1 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Local / CPU */}
-            <section className="lg:col-span-7 ink-box p-5 sm:p-6">
-              <div className="flex items-baseline justify-between mb-4">
-                <h3 className="font-display text-xl">SOLO / CPU BATTLE</h3>
-                <span className="text-xs font-bold text-[#52525B]">すぐに対戦開始</span>
+          <button
+            type="button"
+            onClick={onOpenWeapons}
+            className="chalk-btn cursor-pointer rounded-sm px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap"
+          >
+            武器・属性を変更
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div className="border-b border-[#EF6F6C]/40 bg-[#EF6F6C]/15 px-5 py-2 text-xs text-[#FFD3D2]">{errorMsg}</div>
+        )}
+
+        {/* Entry view (no room joined yet) */}
+        {!room ? (
+          <div className="chalk-scroll flex flex-1 flex-col gap-5 overflow-y-auto p-5">
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div className="flex flex-col justify-center gap-3">
+                <h3 className="text-xl font-semibold text-[#F2F0E6]">すぐに対戦する</h3>
+                <p className="text-xs leading-relaxed text-[#F2F0E6]/75 sm:text-sm">
+                  ルームを作成して友達にコードを共有するか、クイックマッチで空きルームに自動参加できます。
+                </p>
+
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={onQuickMatch}
+                  className="chalk-btn-primary mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-sm py-3 text-base font-bold disabled:opacity-50"
+                >
+                  <Zap className="h-5 w-5" />
+                  <span>クイックマッチ</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={onCreateRoom}
+                  className="chalk-btn flex cursor-pointer items-center justify-center gap-2 rounded-sm py-3 text-base font-semibold disabled:opacity-50"
+                >
+                  <Plus className="h-5 w-5" />
+                  <span>ルームを作成</span>
+                </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {MODES.map((m) => (
+
+              <div className="flex flex-col justify-center rounded-sm border border-[#F2F0E6]/25 bg-[#11261D]/70 p-4">
+                <h3 className="text-base font-semibold text-[#F2F0E6]">ルームコードで参加 / 観戦</h3>
+                <p className="mt-0.5 text-xs text-[#F2F0E6]/70">5文字のルームコードを入力してください</p>
+                <input
+                  type="text"
+                  maxLength={5}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  placeholder="ABCDE"
+                  className="mt-3 w-full rounded-sm border-2 border-[#F2F0E6]/45 bg-[#0C1D16] px-4 py-2.5 text-center font-mono text-2xl font-bold tracking-[0.35em] text-[#F7D560] outline-none focus:border-[#F7D560]"
+                />
+                <div className="mt-3 flex gap-2">
                   <button
-                    key={m.id}
                     type="button"
-                    onClick={() => onOpenLocal(m.id)}
-                    className="ink-btn bg-[#F5F4EE] hover:bg-[#111113] hover:text-[#F5F4EE] p-4 text-left flex flex-col gap-1 group"
+                    disabled={!connected || joinCode.length < 4}
+                    onClick={() => onJoinRoom(joinCode)}
+                    className="chalk-btn flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-sm py-2.5 text-sm font-semibold disabled:opacity-45"
                   >
-                    <span className="font-display text-base tracking-wide">{m.label}</span>
-                    <span className="text-xs text-[#52525B] group-hover:text-[#D4D4D8]">{m.desc}</span>
+                    <LogIn className="h-4 w-4" />
+                    <span>参加</span>
                   </button>
-                ))}
-              </div>
-            </section>
-
-            {/* Online Multiplayer */}
-            <section className="lg:col-span-5 ink-box p-5 sm:p-6">
-              <div className="flex items-baseline justify-between mb-4">
-                <h3 className="font-display text-xl flex items-center gap-2">
-                  <Users size={18} />
-                  <span>ONLINE ROOM</span>
-                </h3>
-                <span className="text-xs font-mono-num text-[#52525B]">最大8人 · Socket.IO</span>
-              </div>
-              <p className="text-xs text-[#52525B] mb-4 leading-relaxed">
-                別端末のプレイヤーとルームコードでリアルタイム対戦。物理演算と勝敗はサーバー側で同期されます。
-              </p>
-
-              <div className="flex flex-col gap-2.5 mb-5">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleCreate('QUICK')}
-                  className="ink-btn bg-[#111113] text-[#F5F4EE] h-11 px-4 font-bold text-sm flex items-center justify-between whitespace-nowrap"
-                >
-                  <span>ルームを作成する</span>
-                  <span className="font-display text-xs">CREATE</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleCreate('TEAM')}
-                  className="ink-btn bg-[#F5F4EE] text-[#111113] h-10 px-4 font-bold text-xs flex items-center justify-between whitespace-nowrap"
-                >
-                  <span>チーム戦ルームを作成</span>
-                  <span className="font-display text-[11px]">TEAM</span>
-                </button>
-              </div>
-
-              <div className="pt-4 border-t border-[#111113]/25">
-                <label htmlFor="room-code-input" className="block text-xs font-bold mb-1.5">
-                  ルームコードで参加
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="room-code-input"
-                    type="text"
-                    maxLength={8}
-                    value={joinCode}
-                    onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                    placeholder="例: K7M2P9"
-                    className="flex-1 h-11 px-3 bg-white border-2 border-[#111113] font-mono-num font-bold tracking-widest text-base focus:outline-none"
-                  />
                   <button
                     type="button"
-                    disabled={busy || joinCode.length < 4}
-                    onClick={() => void handleJoin()}
-                    className="ink-btn bg-[#111113] text-[#F5F4EE] h-11 px-5 font-display text-sm whitespace-nowrap"
+                    disabled={!connected || joinCode.length < 4}
+                    onClick={() => onSpectateRoom(joinCode)}
+                    className="chalk-btn flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-sm py-2.5 text-sm font-semibold disabled:opacity-45"
                   >
-                    JOIN
+                    <Eye className="h-4 w-4 text-[#72CCF0]" />
+                    <span>観戦</span>
                   </button>
                 </div>
               </div>
+            </div>
 
-              {(errorMsg || connectionError) && (
-                <p className="mt-3 text-xs font-bold text-[#B91C1C]" role="alert">
-                  {errorMsg ?? connectionError}
-                </p>
-              )}
-              {connectionStatus === 'CONNECTING' && (
-                <p className="mt-3 text-xs font-bold text-[#52525B]">サーバーへ接続中...</p>
-              )}
-            </section>
-          </div>
-        </div>
-      </div>
-    );
-  }
+            {/* Live Room Directory */}
+            <div className="border-t border-[#F2F0E6]/20 pt-4">
+              <div className="mb-2.5 flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#F2F0E6]/85">公開中のルーム（参加 / 観戦）</span>
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={onRefreshRooms}
+                  className="chalk-btn flex cursor-pointer items-center gap-1 rounded-sm px-2.5 py-1 text-[11px] disabled:opacity-45"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>更新</span>
+                </button>
+              </div>
 
-  // Inside an active room lobby
-  const me = room.players.find((p) => p.id === localPlayerId) ?? null;
-  const isHost = Boolean(me?.isHost);
-  const s = room.settings;
-  const activePlayers = room.players.filter((p) => !p.isSpectator);
-  const spectators = room.players.filter((p) => p.isSpectator);
-  const unreadyHumans = activePlayers.filter((p) => !p.isCpu && !p.isHost && !p.ready).length;
-
-  const toggleAnomaly = (id: (typeof ANOMALY_LIST)[number]['id']) => {
-    if (!isHost) return;
-    const has = s.enabledAnomalies.includes(id);
-    const next = has ? s.enabledAnomalies.filter((a) => a !== id) : [...s.enabledAnomalies, id];
-    onUpdateSettings({ enabledAnomalies: next });
-  };
-
-  return (
-    <div className="absolute inset-0 bg-[#F5F4EE]/94 flex flex-col p-4 sm:p-6 overflow-hidden">
-      <div className="max-w-6xl w-full mx-auto flex flex-col h-full">
-        {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b-2 border-[#111113]">
-          <button
-            type="button"
-            onClick={onLeaveRoom}
-            className="ink-btn bg-[#F5F4EE] text-[#111113] h-10 px-4 flex items-center gap-2 text-sm font-bold whitespace-nowrap"
-          >
-            <ArrowLeft size={16} />
-            <span>退室</span>
-          </button>
-
-          <div className="flex items-center gap-3">
-            <span className="font-display text-xl sm:text-2xl">
-              {room.isOnline ? 'ONLINE LOBBY' : 'BATTLE LOBBY'}
-            </span>
-            {room.isOnline && (
-              <button
-                type="button"
-                onClick={() => void copyCode(room.code)}
-                className="ink-btn bg-white text-[#111113] h-9 px-3 flex items-center gap-2 font-mono-num font-bold text-sm tracking-widest"
-                title="招待リンクをコピー"
-              >
-                <span>{room.code}</span>
-                {copied ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-            )}
-          </div>
-
-          <div className="text-xs font-mono-num font-bold text-[#52525B]">
-            {activePlayers.length} / {s.maxPlayers} PLAYERS
-          </div>
-        </div>
-
-        {/* Main 2-column content */}
-        <div className="ink-scroll flex-1 py-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Roster */}
-          <section className="lg:col-span-5 ink-box p-4 sm:p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-display text-base">PLAYERS</h3>
-              {isHost && s.mode !== 'TRAINING' && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={activePlayers.length >= s.maxPlayers}
-                    onClick={onAddCpu}
-                    className="ink-btn bg-[#F5F4EE] h-8 px-2.5 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <UserPlus size={14} />
-                    <span>CPU追加</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!activePlayers.some((p) => p.isCpu)}
-                    onClick={() => onRemoveCpu()}
-                    className="ink-btn bg-[#F5F4EE] h-8 px-2.5 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <Minus size={14} />
-                    <span>CPU削除</span>
-                  </button>
+              {publicRooms.length === 0 ? (
+                <div className="rounded-sm border border-[#F2F0E6]/18 bg-[#10251C]/55 py-6 text-center text-xs text-[#F2F0E6]/60">
+                  現在アクティブなルームはありません。上のボタンから新しいルームを作成してください。
+                </div>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {publicRooms.map((r) => (
+                    <div
+                      key={r.code}
+                      className="flex items-center justify-between gap-2 rounded-sm border border-[#F2F0E6]/25 bg-[#122A20]/80 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-mono font-bold tracking-widest text-[#F7D560]">{r.code}</span>
+                          <span className="truncate text-[#F2F0E6]/85">{r.hostName}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#F2F0E6]/65">
+                          {MODE_INFO[r.mode].label} · {MAPS[r.mapId].name} · {r.playerCount}/{r.maxPlayers}人
+                          {r.spectatorCount > 0 ? ` · 観戦${r.spectatorCount}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 gap-1.5">
+                        {r.phase === 'lobby' && r.playerCount < r.maxPlayers && (
+                          <button
+                            type="button"
+                            onClick={() => onJoinRoom(r.code)}
+                            className="chalk-btn-primary cursor-pointer rounded-sm px-2.5 py-1 text-[11px] font-bold"
+                          >
+                            参加
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onSpectateRoom(r.code)}
+                          className="chalk-btn cursor-pointer rounded-sm px-2.5 py-1 text-[11px]"
+                        >
+                          観戦
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
+          </div>
+        ) : (
+          /* Active Room View */
+          <div className="chalk-scroll grid flex-1 gap-5 overflow-y-auto p-5 lg:grid-cols-[1.3fr_1fr]">
+            {/* Left: Room Code & Player List */}
+            <div className="flex flex-col gap-4">
+              <div className="flex items-center justify-between rounded-sm border-2 border-[#F7D560]/65 bg-[#11261D]/80 px-4 py-3">
+                <div>
+                  <div className="text-[11px] text-[#F2F0E6]/70">ROOM CODE</div>
+                  <div className="font-mono text-3xl font-bold tracking-[0.28em] text-[#F7D560] tabular-nums">
+                    {room.code}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={copyCode}
+                  className="chalk-btn flex cursor-pointer items-center gap-1.5 rounded-sm px-3.5 py-2 text-xs font-semibold"
+                >
+                  {copied ? <Check className="h-4 w-4 text-[#88DE9D]" /> : <Copy className="h-4 w-4" />}
+                  <span>{copied ? 'コピー済み' : 'コピー'}</span>
+                </button>
+              </div>
 
-            <div className="divide-y divide-[#111113]/20 border-2 border-[#111113] bg-white">
-              {activePlayers.map((p) => (
-                <div key={p.id} className="px-3 py-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="w-3 h-8 border border-[#111113] shrink-0"
-                      style={{ backgroundColor: s.mode === 'TEAM' ? (p.team === 'A' ? '#D93829' : '#1D56B8') : p.color }}
-                    />
-                    <WeaponIcon weaponId={p.weaponId} size={26} skin={p.weaponSkin} />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-sm font-bold truncate">
+              <div className="flex items-center justify-between text-xs text-[#F2F0E6]/75">
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="h-4 w-4" />
+                  プレイヤー一覧（{room.players.length} / {room.targetPlayers}）
+                  {room.spectatorCount > 0 ? ` · 観戦 ${room.spectatorCount}` : ''}
+                </span>
+                {(room.mode === 'team' || room.mode === 'domination') && selfPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchTeam(selfPlayer.team === 0 ? 1 : 0)}
+                    className="chalk-btn cursor-pointer rounded-sm px-2.5 py-1 text-[11px]"
+                  >
+                    チーム切替（現在: {selfPlayer.team === 0 ? 'WHITE' : 'YELLOW'}）
+                  </button>
+                )}
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                {room.players.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center gap-3 rounded-sm border border-[#F2F0E6]/25 bg-[#122A20]/80 p-2.5"
+                  >
+                    <WeaponIcon id={p.weapon} className="h-10 w-10 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 truncate text-sm font-semibold" style={{ color: p.chalkColor }}>
                         <span className="truncate">{p.name}</span>
-                        {p.id === localPlayerId && <span className="text-[11px] font-mono-num text-[#52525B]">(YOU)</span>}
+                        {p.isHost && <span className="text-[10px] text-[#F7D560]">HOST</span>}
                       </div>
-                      <div className="text-[11px] text-[#52525B] flex items-center gap-1.5">
-                        <span>{p.isCpu ? `CPU · ${s.cpuDifficulty}` : p.isHost ? 'HOST' : 'PLAYER'}</span>
-                        {p.title && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{p.title}</span>
-                          </>
-                        )}
+                      <div className="text-[11px] text-[#F2F0E6]/70">
+                        {WEAPONS[p.weapon].name} · {p.ready || p.isHost ? '準備完了' : '待機中'}
                       </div>
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {s.mode === 'TEAM' && (isHost || p.id === localPlayerId) && (
-                      <button
-                        type="button"
-                        onClick={() => onSwapTeam(p.id)}
-                        className="border border-[#111113] px-2 py-1 text-xs font-mono-num font-bold bg-[#F5F4EE]"
-                      >
-                        TEAM {p.team}
-                      </button>
-                    )}
-                    <span className={`text-xs font-bold font-mono-num ${p.ready ? 'text-[#111113]' : 'text-[#71717A]'}`}>
-                      {p.isCpu ? 'AUTO' : p.isHost ? 'HOST' : p.ready ? 'READY' : 'WAIT'}
-                    </span>
-                    {isHost && p.isCpu && s.mode !== 'TRAINING' && (
-                      <button
-                        type="button"
-                        onClick={() => onRemoveCpu(p.id)}
-                        aria-label={`${p.name}を削除`}
-                        className="w-7 h-7 border border-[#111113] flex items-center justify-center hover:bg-[#111113] hover:text-white"
-                      >
-                        <Minus size={12} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {spectators.length > 0 && (
-              <p className="mt-2 text-xs text-[#52525B]">
-                観戦待機: {spectators.map((sp) => sp.name).join(', ')}
-              </p>
-            )}
-
-            {s.mode !== 'TRAINING' && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={s.autoFillCpu}
-                    disabled={!isHost}
-                    onChange={(e) => onUpdateSettings({ autoFillCpu: e.target.checked })}
-                    className="w-4 h-4 accent-[#111113]"
-                  />
-                  <span>空き枠CPU自動補充</span>
-                </label>
-
-                <div className="flex items-center gap-1">
-                  {(['EASY', 'NORMAL', 'HARD'] as CpuDifficulty[]).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => onUpdateSettings({ cpuDifficulty: d })}
-                      className={`px-2 py-1 border border-[#111113] font-mono-num text-[11px] font-bold ${
-                        s.cpuDifficulty === d ? 'bg-[#111113] text-[#F5F4EE]' : 'bg-white text-[#111113]'
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Match Rules, Map & Anomalies */}
-          <section className="lg:col-span-7 flex flex-col gap-4">
-            {/* Mode & numeric rules */}
-            <div className="ink-box p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h3 className="font-display text-base">MODE & RULES</h3>
-                <div className="flex flex-wrap gap-1">
-                  {MODES.filter((m) => !room.isOnline || m.id !== 'TRAINING').map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => onUpdateSettings({ mode: m.id })}
-                      className={`px-2.5 py-1.5 border-2 border-[#111113] font-display text-[11px] whitespace-nowrap ${
-                        s.mode === m.id ? 'bg-[#111113] text-[#F5F4EE]' : 'bg-white text-[#111113]'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {s.mode !== 'TRAINING' && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <Stepper
-                    label="最大人数"
-                    value={`${s.maxPlayers}人`}
-                    disabled={!isHost}
-                    onDec={() => onUpdateSettings({ maxPlayers: Math.max(2, s.maxPlayers - 1) })}
-                    onInc={() => onUpdateSettings({ maxPlayers: Math.min(8, s.maxPlayers + 1) })}
-                  />
-                  <Stepper
-                    label="勝利ポイント"
-                    value={`${s.winPoints}pt`}
-                    disabled={!isHost}
-                    onDec={() => onUpdateSettings({ winPoints: Math.max(1, s.winPoints - 1) })}
-                    onInc={() => onUpdateSettings({ winPoints: Math.min(15, s.winPoints + 1) })}
-                  />
-                  <Stepper
-                    label="試合時間"
-                    value={`${Math.round(s.matchSeconds / 60)}分`}
-                    disabled={!isHost}
-                    onDec={() => onUpdateSettings({ matchSeconds: Math.max(60, s.matchSeconds - 60) })}
-                    onInc={() => onUpdateSettings({ matchSeconds: Math.min(600, s.matchSeconds + 60) })}
-                  />
-                  <Stepper
-                    label="1ラウンド"
-                    value={`${s.roundSeconds}秒`}
-                    disabled={!isHost}
-                    onDec={() => onUpdateSettings({ roundSeconds: Math.max(15, s.roundSeconds - 5) })}
-                    onInc={() => onUpdateSettings({ roundSeconds: Math.min(90, s.roundSeconds + 5) })}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Map Selector */}
-            <div className="ink-box p-4 sm:p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-display text-base">MAP</h3>
-                <span className="text-xs text-[#52525B] font-bold">
-                  {s.mapId === 'RANDOM' ? '毎ラウンドランダム' : MAP_LIST.find((m) => m.id === s.mapId)?.tagline}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <button
-                  type="button"
-                  disabled={!isHost}
-                  onClick={() => onUpdateSettings({ mapId: 'RANDOM' })}
-                  className={`border-2 border-[#111113] text-left overflow-hidden ${
-                    s.mapId === 'RANDOM' ? 'ring-2 ring-[#111113] ring-offset-1 bg-[#111113] text-[#F5F4EE]' : 'bg-white'
-                  }`}
-                >
-                  <MapPreview mapId="RANDOM" active={s.mapId === 'RANDOM'} />
-                  <div className="px-2 py-1 text-[11px] font-display flex items-center gap-1">
-                    <Shuffle size={11} />
-                    <span>RANDOM</span>
-                  </div>
-                </button>
-                {MAP_LIST.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ mapId: m.id as MapId })}
-                    className={`border-2 border-[#111113] text-left overflow-hidden ${
-                      s.mapId === m.id ? 'bg-[#111113] text-[#F5F4EE]' : 'bg-white text-[#111113]'
-                    }`}
-                  >
-                    <MapPreview mapId={m.id} active={s.mapId === m.id} />
-                    <div className="px-2 py-1 text-[11px] font-display truncate">{m.name}</div>
-                  </button>
                 ))}
               </div>
             </div>
 
-            {/* Anomalies */}
-            {s.mode !== 'TRAINING' && (
-              <div className="ink-box p-4 sm:p-5">
-                <div className="flex items-center justify-between mb-2.5">
-                  <h3 className="font-display text-base">ANOMALY RULES</h3>
-                  <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={s.anomaliesEnabled}
+            {/* Right: Match Settings */}
+            <div className="flex flex-col gap-3.5 rounded-sm border border-[#F2F0E6]/25 bg-[#11261D]/70 p-4">
+              <div className="text-sm font-semibold text-[#F2F0E6]">試合設定 {!isHost && '（ホストが変更可能）'}</div>
+
+              <div>
+                <div className="mb-1.5 text-xs text-[#F2F0E6]/70">ルール</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(Object.keys(MODE_INFO) as GameMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
                       disabled={!isHost}
-                      onChange={(e) => onUpdateSettings({ anomaliesEnabled: e.target.checked })}
-                      className="w-4 h-4 accent-[#111113]"
-                    />
-                    <span>{s.anomaliesEnabled ? 'ON（ラウンド毎に抽選）' : 'OFF'}</span>
-                  </label>
+                      onClick={() => onUpdateSettings({ mode: m })}
+                      className={`cursor-pointer rounded-sm border px-2.5 py-2 text-left text-[11px] disabled:cursor-default ${
+                        room.mode === m
+                          ? 'border-[#F7D560] bg-[#F7D560]/18 text-[#FFF6CF]'
+                          : 'border-[#F2F0E6]/20 bg-[#122A20] text-[#F2F0E6]/75'
+                      }`}
+                    >
+                      <div className="font-bold">{MODE_INFO[m].label}</div>
+                      <div className="opacity-75">{MODE_INFO[m].targetLabel}</div>
+                    </button>
+                  ))}
                 </div>
-                {s.anomaliesEnabled && (
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                    {ANOMALY_LIST.map((a) => {
-                      const on = s.enabledAnomalies.includes(a.id);
-                      return (
-                        <button
-                          key={a.id}
-                          type="button"
-                          disabled={!isHost}
-                          title={a.desc}
-                          onClick={() => toggleAnomaly(a.id)}
-                          className={`border border-[#111113] px-2 py-1.5 text-left ${
-                            on ? 'bg-[#111113] text-[#F5F4EE]' : 'bg-white text-[#71717A]'
-                          }`}
-                        >
-                          <div className="font-display text-[10px] truncate">{a.name}</div>
-                          <div className="text-[10px] truncate opacity-85">{a.jpName}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-xs text-[#F2F0E6]/70">マップ</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {MAP_LIST.map((mp) => (
+                    <button
+                      key={mp.id}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ mapId: mp.id })}
+                      className={`cursor-pointer rounded-sm border px-2.5 py-1.5 text-left text-[11px] font-semibold disabled:cursor-default ${
+                        room.mapId === mp.id
+                          ? 'border-[#F7D560] bg-[#F7D560]/18 text-[#FFF6CF]'
+                          : 'border-[#F2F0E6]/20 bg-[#122A20] text-[#F2F0E6]/75'
+                      }`}
+                    >
+                      {mp.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-xs text-[#F2F0E6]/70">目標人数（最大8人）</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[2, 4, 6, 8].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() => onUpdateSettings({ targetPlayers: n })}
+                      className={`cursor-pointer rounded-sm border py-1.5 font-mono text-xs tabular-nums disabled:cursor-default ${
+                        room.targetPlayers === n
+                          ? 'border-[#F7D560] bg-[#F7D560]/18 text-[#FFF6CF]'
+                          : 'border-[#F2F0E6]/20 bg-[#122A20]'
+                      }`}
+                    >
+                      {n}人
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => onUpdateSettings({ cpuFill: !room.cpuFill })}
+                  className={`cursor-pointer rounded-sm border py-2 text-xs font-semibold disabled:cursor-default ${
+                    room.cpuFill ? 'border-[#88DE9D] bg-[#88DE9D]/15 text-[#D8FBE0]' : 'border-[#F2F0E6]/20 bg-[#122A20] text-[#F2F0E6]/70'
+                  }`}
+                >
+                  CPU補充: {room.cpuFill ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => onUpdateSettings({ casualEvents: !room.casualEvents })}
+                  className={`cursor-pointer rounded-sm border py-2 text-xs font-semibold disabled:cursor-default ${
+                    room.casualEvents ? 'border-[#F7D560] bg-[#F7D560]/15 text-[#FFF6CF]' : 'border-[#F2F0E6]/20 bg-[#122A20] text-[#F2F0E6]/70'
+                  }`}
+                >
+                  イベント: {room.casualEvents ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              <div className="mt-auto pt-2">
+                {isHost ? (
+                  <button
+                    type="button"
+                    onClick={onStartMatch}
+                    className="chalk-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-sm py-3.5 text-base font-bold"
+                  >
+                    <Play className="h-5 w-5" />
+                    <span>試合スタート</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onToggleReady(!selfPlayer?.ready)}
+                    className="chalk-btn-primary w-full cursor-pointer rounded-sm py-3.5 text-base font-bold"
+                  >
+                    {selfPlayer?.ready ? '準備キャンセル' : '準備完了！'}
+                  </button>
                 )}
               </div>
-            )}
-          </section>
-        </div>
-
-        {/* Bottom action bar */}
-        <div className="pt-3 border-t-2 border-[#111113] flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs font-bold text-[#B91C1C]">
-            {errorMsg ?? connectionError ?? ''}
+            </div>
           </div>
-          {isHost ? (
-            <button
-              type="button"
-              disabled={unreadyHumans > 0}
-              onClick={() => void handleStart()}
-              className="ink-btn bg-[#111113] text-[#F5F4EE] h-12 px-8 font-display text-lg tracking-wide whitespace-nowrap"
-            >
-              {s.mode === 'TRAINING' ? 'START TRAINING' : 'SELECT WEAPON & START'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onToggleReady}
-              className={`ink-btn h-12 px-8 font-display text-lg tracking-wide whitespace-nowrap ${
-                me?.ready ? 'bg-white text-[#111113]' : 'bg-[#111113] text-[#F5F4EE]'
-              }`}
-            >
-              {me?.ready ? 'READY ✓' : 'READY UP'}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Stepper({
-  label,
-  value,
-  disabled,
-  onDec,
-  onInc,
-}: {
-  label: string;
-  value: string;
-  disabled: boolean;
-  onDec: () => void;
-  onInc: () => void;
-}) {
-  return (
-    <div className="border border-[#111113] bg-white p-2">
-      <div className="text-[11px] font-bold text-[#52525B] mb-1">{label}</div>
-      <div className="flex items-center justify-between gap-1">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onDec}
-          aria-label={`${label}を減らす`}
-          className="w-7 h-7 border border-[#111113] flex items-center justify-center disabled:opacity-40"
-        >
-          <Minus size={12} />
-        </button>
-        <span className="font-mono-num font-bold text-sm">{value}</span>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onInc}
-          aria-label={`${label}を増やす`}
-          className="w-7 h-7 border border-[#111113] flex items-center justify-center disabled:opacity-40"
-        >
-          <Plus size={12} />
-        </button>
+        )}
       </div>
     </div>
   );

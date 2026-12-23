@@ -1,7 +1,7 @@
 services:
   - type: web
-    name: mono-chaos
-    runtime: node
+    name: blackboard-battle
+    env: node
     plan: free
     buildCommand: npm install && npm run build
     startCommand: npm start
@@ -9,5 +9,3 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: NODE_VERSION
-        value: "22"
