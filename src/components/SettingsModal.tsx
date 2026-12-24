@@ -26,7 +26,9 @@ const KEY_LABELS: Array<{ key: keyof KeyBindings; label: string }> = [
   { key: 'special', label: '特殊技' },
   { key: 'tech', label: '受け身' },
   { key: 'dive', label: 'インク潜伏' },
-  { key: 'grab', label: '掴み / 投げ' },
+  { key: 'grab', label: 'ラグドール掴み / 投げ' },
+  { key: 'rope', label: 'インクロープ' },
+  { key: 'surf', label: 'インクサーフィン' },
 ];
 
 export function SettingsModal({ settings, onChange, onClose }: SettingsModalProps) {

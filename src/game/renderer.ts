@@ -232,12 +232,16 @@ export class PaintRenderer {
     // 4. Batched Ink Paint Surface Cells (with color-blind-safe physics patterns!)
     this.renderPaintCells(ctx, world);
 
-    // 5. Gimmicks (jump pads, conveyors, bumpers)
+    // 5. Gimmicks (v1.0 + 8 new v1.1 physics gimmicks)
     this.renderGimmicks(ctx, world);
 
-    // 6. Grapple wire tethers
+    // 5b. v1.1 Active Ink Mix Reaction / Vacuum / Gravity Lock Fields
+    this.renderActiveFields(ctx, world);
+
+    // 6. Grapple wire tethers & v1.1 Ink Rope (taut/slack pendulum line + anchor pin)
     for (const p of world.players) {
-      if (p.grappleActive && p.state !== PlayerState.KO) {
+      if (p.state === PlayerState.KO) continue;
+      if (p.grappleActive) {
         ctx.strokeStyle = TEAM_COLORS[p.team].bright;
         ctx.lineWidth = 5;
         ctx.beginPath();
@@ -249,25 +253,85 @@ export class PaintRenderer {
         ctx.arc(p.grappleX, p.grappleY, 9, 0, Math.PI * 2);
         ctx.fill();
       }
+      if (p.ropeActive) {
+        const sx = p.x + p.w * 0.5;
+        const sy = p.y + p.h * 0.42;
+        const col = TEAM_COLORS[p.team];
+        ctx.save();
+        ctx.strokeStyle = '#0F1419';
+        ctx.lineWidth = p.ropeTaut ? 7 : 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        if (p.ropeTaut) {
+          ctx.lineTo(p.ropeAnchorX, p.ropeAnchorY);
+        } else {
+          ctx.quadraticCurveTo((sx + p.ropeAnchorX) * 0.5, (sy + p.ropeAnchorY) * 0.5 + 32, p.ropeAnchorX, p.ropeAnchorY);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = p.ropeTaut ? '#FFFFFF' : col.bright;
+        ctx.lineWidth = p.ropeTaut ? 3.5 : 2.8;
+        ctx.stroke();
+        ctx.fillStyle = col.main;
+        ctx.beginPath(); ctx.arc(p.ropeAnchorX, p.ropeAnchorY, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    // 7. Projectiles
+    // 7. Projectiles (incl. spinning disc, boomerang blade, gravity anchor core)
     for (const pr of world.projectiles) {
       const col = TEAM_COLORS[pr.team];
-      ctx.fillStyle = col.main;
-      ctx.beginPath();
-      ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = col.bright;
-      ctx.beginPath();
-      ctx.arc(pr.x - pr.radius * 0.25, pr.y - pr.radius * 0.25, pr.radius * 0.42, 0, Math.PI * 2);
-      ctx.fill();
-      if (pr.isSpecial || pr.inkType === InkType.EXPLODE) {
+      if (pr.weapon === WeaponId.PAINT_DISC) {
+        ctx.save();
+        ctx.translate(pr.x, pr.y);
+        ctx.rotate(world.time * 18);
+        ctx.fillStyle = col.main;
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#FFFFFF';
         ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(pr.x, pr.y, pr.radius + 3, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.fillStyle = col.bright;
+        ctx.fillRect(-pr.radius * 0.7, -2.5, pr.radius * 1.4, 5);
+        ctx.restore();
+      } else if (pr.weapon === WeaponId.PAINT_BOOMERANG) {
+        ctx.save();
+        ctx.translate(pr.x, pr.y);
+        ctx.rotate(world.time * 22);
+        ctx.strokeStyle = col.main;
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius, -1.1, 1.1); ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(0, 0, pr.radius, -0.9, 0.9); ctx.stroke();
+        ctx.restore();
+      } else if (pr.isAnchor) {
+        ctx.fillStyle = '#312E81';
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#A5B4FC';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = '#818CF8';
+        ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.radius * 0.45, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = col.main;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = col.bright;
+        ctx.beginPath();
+        ctx.arc(pr.x - pr.radius * 0.25, pr.y - pr.radius * 0.25, pr.radius * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        if (pr.isSpecial || pr.inkType === InkType.EXPLODE) {
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(pr.x, pr.y, pr.radius + 3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
     }
 
@@ -465,6 +529,17 @@ export class PaintRenderer {
           ctx.fillRect(cx - 3, cy - 3, 6, 6);
         } else if (c.inkType === InkType.GRAVITY) {
           ctx.fillRect(cx - 2, cy - 4, 4, 4);
+        } else if (c.inkType === InkType.MAGNET) {
+          ctx.strokeStyle = '#E0E7FF'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(cx, cy, 3.2, Math.PI, 0); ctx.stroke();
+        } else if (c.inkType === InkType.HARDEN) {
+          ctx.fillRect(cx - 3.5, cy - 3.5, 7, 7);
+        } else if (c.inkType === InkType.FOAM) {
+          ctx.beginPath(); ctx.arc(cx - 2.5, cy, 2.2, 0, Math.PI * 2); ctx.arc(cx + 2.5, cy, 2.2, 0, Math.PI * 2); ctx.fill();
+        } else if (c.inkType === InkType.WIND) {
+          ctx.fillRect(cx - 5, cy - 2, 10, 1.8); ctx.fillRect(cx - 3, cy + 1, 8, 1.8);
+        } else if (c.inkType === InkType.FREEZE) {
+          ctx.fillRect(cx - 4, cy - 0.8, 8, 1.6); ctx.fillRect(cx - 0.8, cy - 4, 1.6, 8);
         }
       }
 
@@ -479,8 +554,42 @@ export class PaintRenderer {
     }
   }
 
+  private renderActiveFields(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
+    for (const f of world.activeFields) {
+      const alpha = Math.max(0.15, Math.min(1, f.life / Math.max(0.25, f.maxLife * 0.45)));
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.22;
+      ctx.fillStyle = f.color;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2); ctx.fill();
+
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = f.color;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.radius, world.time * 2.2, world.time * 2.2 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Inner swirling rings for tornado / magnet / gravity lock
+      if (f.kind === 'GRAVITY_TORNADO' || f.kind === 'MAGNETIC_FIELD' || f.kind === 'GRAVITY_LOCK' || f.kind === 'VACUUM') {
+        ctx.lineWidth = 2.5;
+        for (let k = 1; k <= 2; k++) {
+          const r = f.radius * (0.33 * k);
+          const spin = world.time * (f.kind === 'GRAVITY_TORNADO' ? 7 : -3.2) + k;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, r, spin, spin + Math.PI * 1.3);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   private renderGimmicks(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
-    for (const g of world.map.gimmicks) {
+    for (let gi = 0; gi < world.map.gimmicks.length; gi++) {
+      const g = world.map.gimmicks[gi];
+      const st = world.gimmickStates[gi];
       if (g.kind === 'CONVEYOR') {
         const dir = Math.sign(g.vx ?? 1);
         ctx.fillStyle = '#1E293B';
@@ -512,6 +621,132 @@ export class PaintRenderer {
         ctx.beginPath(); ctx.arc(bx, by, br - 4, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = '#FEF08A';
         ctx.beginPath(); ctx.arc(bx, by, br * 0.34, 0, Math.PI * 2); ctx.fill();
+      } else if (g.kind === 'GEAR' || g.kind === 'WATERWHEEL') {
+        const cx = g.x + g.w * 0.5;
+        const cy = g.y + g.h * 0.5;
+        const r = g.radius ?? 76;
+        const isWheel = g.kind === 'WATERWHEEL';
+        const teeth = isWheel ? 8 : 12;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(st?.angle ?? world.time);
+        ctx.fillStyle = isWheel ? '#0F766E' : '#334155';
+        ctx.strokeStyle = isWheel ? '#5EEAD4' : '#F59E0B';
+        ctx.lineWidth = 3;
+        for (let t = 0; t < teeth; t++) {
+          ctx.save();
+          ctx.rotate((t / teeth) * Math.PI * 2);
+          ctx.fillRect(r - 12, isWheel ? -8 : -10, isWheel ? 22 : 18, isWheel ? 16 : 20);
+          ctx.restore();
+        }
+        ctx.beginPath(); ctx.arc(0, 0, r - 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#0F1419';
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else if (g.kind === 'PENDULUM_HAMMER') {
+        const px = g.x + g.w * 0.5;
+        const py = g.y;
+        const len = g.length ?? 220;
+        const ang = st?.angle ?? 0;
+        const bx = px + Math.sin(ang) * len;
+        const by = py + Math.cos(ang) * len;
+        const hr = g.radius ?? 40;
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(bx, by); ctx.stroke();
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#E11D48';
+        ctx.strokeStyle = '#FFE4E6';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(bx, by, hr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      } else if (g.kind === 'BREAK_BRIDGE') {
+        if (st?.broken) {
+          ctx.strokeStyle = 'rgba(248,113,113,0.45)';
+          ctx.setLineDash([8, 8]);
+          ctx.lineWidth = 2;
+          ctx.strokeRect(g.x, g.y, g.w, g.h);
+          ctx.setLineDash([]);
+        } else {
+          const hpRatio = Math.max(0, (st?.hp ?? 100) / 100);
+          ctx.fillStyle = hpRatio > 0.5 ? '#78716C' : '#B45309';
+          ctx.fillRect(g.x, g.y, g.w, g.h);
+          ctx.strokeStyle = hpRatio > 0.5 ? '#D6D3D1' : '#FDE047';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(g.x, g.y, g.w, g.h);
+          if (hpRatio < 0.75) {
+            ctx.strokeStyle = '#0F1419';
+            ctx.beginPath();
+            ctx.moveTo(g.x + g.w * 0.3, g.y);
+            ctx.lineTo(g.x + g.w * 0.45, g.y + g.h * 0.6);
+            ctx.lineTo(g.x + g.w * 0.6, g.y + g.h);
+            ctx.stroke();
+          }
+        }
+      } else if (g.kind === 'TILT_PLATFORM') {
+        const cx = g.x + g.w * 0.5;
+        const cy = g.y + g.h * 0.5;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(st?.angle ?? 0);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-g.w * 0.5, -g.h * 0.5, g.w, g.h);
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(-g.w * 0.5, -g.h * 0.5, g.w, g.h);
+        ctx.restore();
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
+      } else if (g.kind === 'SPRING_FLOOR') {
+        const comp = st?.compression ?? 0;
+        const dy = comp * 14;
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 4;
+        for (let sx = g.x + 14; sx < g.x + g.w - 10; sx += 24) {
+          ctx.beginPath();
+          ctx.moveTo(sx, g.y + g.h);
+          ctx.lineTo(sx - 6, g.y + g.h * 0.5 + dy * 0.5);
+          ctx.lineTo(sx + 6, g.y + dy + 6);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#EAB308';
+        ctx.fillRect(g.x, g.y + dy, g.w, 10);
+      } else if (g.kind === 'FAN') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(103,232,249,0.08)';
+        ctx.fillRect(g.x, g.y, g.w, g.h);
+        ctx.strokeStyle = 'rgba(103,232,249,0.45)';
+        ctx.lineWidth = 2;
+        const lift = (world.time * 210) % 48;
+        for (let x = g.x + 20; x < g.x + g.w - 10; x += 38) {
+          for (let y = g.y + g.h - lift; y > g.y + 12; y -= 48) {
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 18); ctx.stroke();
+          }
+        }
+        ctx.fillStyle = '#0E7490';
+        ctx.fillRect(g.x, g.y + g.h - 14, g.w, 14);
+        ctx.restore();
+      } else if (g.kind === 'GRAVITY_GENERATOR') {
+        const cx = g.x + g.w * 0.5;
+        const cy = g.y + g.h * 0.5;
+        const r = g.radius ?? 220;
+        const pulse = Math.sin(world.time * (g.speed ?? 1.2) + (g.phase ?? 0));
+        const col = pulse >= 0 ? '#818CF8' : '#F43F5E';
+        ctx.save();
+        ctx.globalAlpha = 0.14;
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.72;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath(); ctx.arc(cx, cy, r, st?.angle ?? 0, (st?.angle ?? 0) + Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
       }
     }
   }
@@ -603,6 +838,69 @@ export class PaintRenderer {
         ctx.arc(cx, cy, swingR, p.aimAngle - 0.9, p.aimAngle + 0.9);
         ctx.stroke();
       }
+    }
+
+    // v1.1 Ink Surfing dynamic wave crest under feet!
+    if (p.surfing && p.state === PlayerState.NORMAL) {
+      const fx = p.x + p.w * 0.5;
+      const fy = p.y + p.h - 2;
+      ctx.save();
+      ctx.fillStyle = col.bright;
+      ctx.beginPath();
+      ctx.moveTo(fx - p.facing * 30, fy + 4);
+      ctx.quadraticCurveTo(fx - p.facing * 8, fy - 12 - Math.sin(time * 22) * 3, fx + p.facing * 26, fy - 4);
+      ctx.lineTo(fx + p.facing * 18, fy + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Clear cyan protective shield ring during invulnerability (COMBO BREAK / spawn / tech)
+    if (p.invulnTimer > 0) {
+      const scx = p.state === PlayerState.RAGDOLL ? p.ragdollNodes[RN_TORSO].x : p.x + p.w * 0.5;
+      const scy = p.state === PlayerState.RAGDOLL ? p.ragdollNodes[RN_TORSO].y : p.y + p.h * 0.5;
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.85, 0.35 + (p.invulnTimer % 0.4));
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(scx, scy, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(56,189,248,0.14)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Live twin-stick aim line & reticle dot for the local player
+    if (isLocal && p.state === PlayerState.NORMAL && !p.inkDive) {
+      const acx = p.x + p.w * 0.5;
+      const acy = p.y + p.h * 0.42;
+      const dist = 128;
+      const tx = acx + Math.cos(p.aimAngle) * dist;
+      const ty = acy + Math.sin(p.aimAngle) * dist;
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.strokeStyle = col.bright;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 7]);
+      ctx.beginPath();
+      ctx.moveTo(acx + Math.cos(p.aimAngle) * 42, acy + Math.sin(p.aimAngle) * 42);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = col.main;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Overhead compact nameplate + HP bar (always readable, non-pill!)
@@ -711,6 +1009,40 @@ export class PaintRenderer {
       case WeaponId.SPIN_YOYO:
         ctx.fillStyle = brightCol; ctx.beginPath(); ctx.arc(28 + ext, 0, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = mainCol; ctx.beginPath(); ctx.arc(28 + ext, 0, 4, 0, Math.PI * 2); ctx.fill();
+        break;
+      case WeaponId.INK_CHAINSAW:
+        ctx.fillStyle = '#334155'; ctx.fillRect(6 + ext, -6, 18, 12);
+        ctx.fillStyle = '#CBD5E1'; ctx.fillRect(24 + ext, -5, 28, 10); ctx.strokeRect(24 + ext, -5, 28, 10);
+        ctx.fillStyle = mainCol; ctx.fillRect(26 + ext, -2, 24, 4);
+        break;
+      case WeaponId.SPRING_GLOVE:
+        ctx.strokeStyle = '#EAB308'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(14 + ext * 0.5, -5); ctx.lineTo(20 + ext, 5); ctx.lineTo(28 + ext, 0); ctx.stroke();
+        ctx.fillStyle = mainCol; ctx.beginPath(); ctx.arc(34 + ext, 0, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        break;
+      case WeaponId.PAINT_DISC:
+        ctx.fillStyle = mainCol; ctx.beginPath(); ctx.arc(24 + ext, 0, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(24 + ext, 0, 5, 0, Math.PI * 2); ctx.stroke();
+        break;
+      case WeaponId.INK_VACUUM:
+        ctx.fillStyle = '#0F172A'; ctx.fillRect(6 + ext, -8, 22, 16);
+        ctx.fillStyle = '#38BDF8'; ctx.beginPath(); ctx.moveTo(28 + ext, -5); ctx.lineTo(42 + ext, -12); ctx.lineTo(42 + ext, 12); ctx.lineTo(28 + ext, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        break;
+      case WeaponId.INK_PILE_BUNKER:
+        ctx.fillStyle = '#1E293B'; ctx.fillRect(6 + ext, -9, 26, 18); ctx.strokeRect(6 + ext, -9, 26, 18);
+        ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.moveTo(32 + ext, -4); ctx.lineTo(54 + ext, 0); ctx.lineTo(32 + ext, 4); ctx.closePath(); ctx.fill();
+        break;
+      case WeaponId.FLUID_HOSE:
+        ctx.fillStyle = '#0F766E'; ctx.fillRect(6 + ext, -5, 28, 10);
+        ctx.fillStyle = brightCol; ctx.fillRect(32 + ext, -7, 10, 14); ctx.strokeRect(32 + ext, -7, 10, 14);
+        break;
+      case WeaponId.PAINT_BOOMERANG:
+        ctx.strokeStyle = brightCol; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(22 + ext, 0, 13, -1.1, 1.1); ctx.stroke();
+        break;
+      case WeaponId.GRAVITY_ANCHOR:
+        ctx.fillStyle = '#312E81'; ctx.fillRect(6 + ext, -3, 28, 6);
+        ctx.fillStyle = '#818CF8'; ctx.beginPath(); ctx.arc(36 + ext, 0, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         break;
     }
   }

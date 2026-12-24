@@ -26,7 +26,7 @@ export function WeaponCatalog({ selectedWeapon, onSelect, onBack }: WeaponCatalo
         <div className="flex items-center justify-between gap-4 pb-6 border-b border-white/10">
           <div>
             <div className="text-xs font-mono-tabular text-slate-400 tracking-widest">LOADOUT ARSENAL</div>
-            <h2 className="font-display font-bold text-3xl md:text-4xl text-white tracking-tight">WEAPONS · 全8種</h2>
+            <h2 className="font-display font-bold text-3xl md:text-4xl text-white tracking-tight">WEAPONS · 全16種</h2>
           </div>
           <button
             onClick={onBack}

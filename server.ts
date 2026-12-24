@@ -21,6 +21,7 @@ import { createPlayerSim, DirtyCellRecord, PaintPhysicsWorld } from './src/share
 import { generateBotInput } from './src/shared/ai';
 import {
   decodeInputPacket,
+  encodeGimmickStates,
   encodeInkDeltas,
   encodePong,
   encodeWorldSnapshot,
@@ -112,6 +113,9 @@ class GameRoom {
       if (fullInk.length > 0) {
         client.ws.send(encodeInkDeltas(fullInk));
       }
+      if (this.world.gimmickStates.length > 0) {
+        client.ws.send(encodeGimmickStates(this.world.gimmickStates));
+      }
     }
   }
 
@@ -154,8 +158,8 @@ class GameRoom {
         slot: 10 + i,
         name: `CPU-${botIdx++}`,
         team,
-        weapon: (i * 2 + 1) % 8 as WeaponId,
-        inkType: (i * 3 + 1) % 8 as InkType,
+        weapon: ((i * 2 + 1) % 16) as WeaponId,
+        inkType: ((i * 3 + 1) % 13) as InkType,
         isBot: true,
         difficulty: this.config.botDifficulty,
         ready: true,
@@ -249,6 +253,9 @@ class GameRoom {
       );
       const dirty = this.world.flushDirtyCells();
       const inkBuf = dirty.length > 0 ? encodeInkDeltas(dirty) : null;
+      const gimmickBuf = (this.world.gimmickStates.length > 0 && this.world.tick % 3 === 0)
+        ? encodeGimmickStates(this.world.gimmickStates)
+        : null;
 
       for (const c of this.clients.values()) {
         if (!c.ws || c.ws.readyState !== WebSocket.OPEN) continue;
@@ -259,6 +266,9 @@ class GameRoom {
         // Always try to deliver ink deltas (tiny 4B/cell)
         if (inkBuf && c.ws.bufferedAmount <= MAX_BUFFER_BYTES * 2) {
           c.ws.send(inkBuf);
+        }
+        if (gimmickBuf && c.ws.bufferedAmount <= MAX_BUFFER_BYTES * 2) {
+          c.ws.send(gimmickBuf);
         }
       }
 
@@ -315,7 +325,7 @@ async function bootstrap(): Promise<void> {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      service: 'PAINT PHYSICS v1.0',
+      service: 'PAINT PHYSICS v1.1 PHYSICS UNLEASHED',
       rooms: rooms.size,
       clients: clientsByToken.size,
       uptime: Math.round(process.uptime()),
@@ -467,8 +477,8 @@ async function bootstrap(): Promise<void> {
         if (!meta) return;
         if (typeof msg.name === 'string') meta.name = msg.name.trim().slice(0, 16) || meta.name;
         if (msg.team === Team.ORANGE || msg.team === Team.BLUE) meta.team = msg.team;
-        if (typeof msg.weapon === 'number' && msg.weapon >= 0 && msg.weapon <= 7) meta.weapon = msg.weapon as WeaponId;
-        if (typeof msg.inkType === 'number' && msg.inkType >= 0 && msg.inkType <= 7) meta.inkType = msg.inkType as InkType;
+        if (typeof msg.weapon === 'number' && msg.weapon >= 0 && msg.weapon <= 15) meta.weapon = msg.weapon as WeaponId;
+        if (typeof msg.inkType === 'number' && msg.inkType >= 0 && msg.inkType <= 12) meta.inkType = msg.inkType as InkType;
         if (typeof msg.ready === 'boolean') meta.ready = msg.ready;
         room.broadcastLobby();
         return;

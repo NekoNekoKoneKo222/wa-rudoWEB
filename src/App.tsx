@@ -19,6 +19,7 @@ import { PaintGameEngine } from './game/engine';
 import { TitleScreen } from './components/TitleScreen';
 import { PreMatchLobby } from './components/PreMatchLobby';
 import { WeaponCatalog } from './components/WeaponCatalog';
+import { GuideModal } from './components/GuideModal';
 import { GameHUD } from './components/GameHUD';
 import { TouchControls } from './components/TouchControls';
 import { SettingsModal } from './components/SettingsModal';
@@ -173,6 +174,7 @@ export default function App() {
           onPlayOnline={() => engineRef.current?.openOnlineLobby()}
           onTraining={() => engineRef.current?.startTraining()}
           onWeapons={() => engineRef.current?.openWeapons()}
+          onGuide={() => engineRef.current?.openGuide()}
           onSettings={() => setSettingsOpen(true)}
         />
       )}
@@ -185,6 +187,10 @@ export default function App() {
           }}
           onBack={() => engineRef.current?.startTitleDemo()}
         />
+      )}
+
+      {hud.screen === ScreenId.GUIDE && (
+        <GuideModal onBack={() => engineRef.current?.startTitleDemo()} />
       )}
 
       {hud.screen === ScreenId.LOBBY && (
@@ -211,12 +217,24 @@ export default function App() {
         <>
           <GameHUD
             hud={hud}
+            stickMode={settings.touch.enabled}
+            onToggleStick={() => {
+              const nextMode = settings.touch.enabled === 'ON' ? 'OFF' : 'ON';
+              handleSettingsChange({ ...settings, touch: { ...settings.touch, enabled: nextMode } });
+            }}
             onOpenSettings={() => setSettingsOpen(true)}
             onToggleDebug={() => handleSettingsChange({ ...settings, showDebug: !settings.showDebug })}
             onLeave={() => engineRef.current?.returnToLobby()}
           />
           {engineRef.current && (
-            <TouchControls engine={engineRef.current} config={settings.touch} />
+            <TouchControls
+              engine={engineRef.current}
+              config={settings.touch}
+              ropeActive={hud.localPlayer?.ropeActive}
+              grabbingEnemy={hud.localPlayer?.grabbingEnemy}
+              surfing={hud.localPlayer?.surfing}
+              grabCdRatio={hud.localPlayer?.grabCdRatio}
+            />
           )}
         </>
       )}

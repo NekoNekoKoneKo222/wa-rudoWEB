@@ -1,4 +1,5 @@
 import {
+  GimmickRuntimeState,
   InkType,
   InputPacket,
   MAX_RAGDOLL_NODES,
@@ -14,6 +15,7 @@ export const MSG_SNAPSHOT = 2;
 export const MSG_INK_DELTA = 3;
 export const MSG_PING = 4;
 export const MSG_PONG = 5;
+export const MSG_GIMMICK_SYNC = 6;
 
 export interface DecodedPlayerSnapshot {
   slot: number;
@@ -30,7 +32,20 @@ export interface DecodedPlayerSnapshot {
   kos: number;
   grounded: boolean;
   inkDive: boolean;
+  ropeActive: boolean;
+  ropeAnchorX: number;
+  ropeAnchorY: number;
+  ropeLen: number;
+  surfing: boolean;
+  grabbing: boolean;
   ragdollNodes?: Array<{ x: number; y: number }>;
+}
+
+export interface DecodedGimmickState {
+  idx: number;
+  angle: number;
+  broken: boolean;
+  compression: number;
 }
 
 export interface DecodedWorldSnapshot {
@@ -83,6 +98,7 @@ export function encodeWorldSnapshot(
   let size = 1 + 4 + 2 + 2 + 2 + 1 + 1 + 1;
   for (const p of players) {
     size += 24;
+    if (p.ropeActive) size += 6; // anchorX, anchorY, len (uint16 x 3)
     if (p.state === PlayerState.RAGDOLL) {
       size += MAX_RAGDOLL_NODES * 4; // quantized uint16 x/y pairs
     }
@@ -100,7 +116,13 @@ export function encodeWorldSnapshot(
   dv.setUint8(off, players.length); off += 1;
 
   for (const p of players) {
-    const flags = (p.state & 0x07) | (p.grounded ? 8 : 0) | (p.inkDive ? 16 : 0);
+    const flags =
+      (p.state & 0x07) |
+      (p.grounded ? 8 : 0) |
+      (p.inkDive ? 16 : 0) |
+      (p.ropeActive ? 32 : 0) |
+      (p.surfing ? 64 : 0) |
+      (p.grabTargetId ? 128 : 0);
     dv.setUint8(off, p.slot); off += 1;
     dv.setUint8(off, flags); off += 1;
     dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.x * 10))), true); off += 2;
@@ -113,8 +135,14 @@ export function encodeWorldSnapshot(
     dv.setUint32(off, p.lastProcessedSeq, true); off += 4;
     dv.setUint8(off, Math.min(255, p.comboCount)); off += 1;
     dv.setUint8(off, Math.min(255, p.kos)); off += 1;
-    // Reserved alignment bytes for future flags (2 bytes)
+    // Reserved alignment bytes (2 bytes)
     dv.setUint16(off, 0, true); off += 2;
+
+    if (p.ropeActive) {
+      dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.ropeAnchorX * 10))), true); off += 2;
+      dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.ropeAnchorY * 10))), true); off += 2;
+      dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.ropeLen * 10))), true); off += 2;
+    }
 
     if (p.state === PlayerState.RAGDOLL) {
       for (let i = 0; i < MAX_RAGDOLL_NODES; i++) {
@@ -149,6 +177,9 @@ export function decodeWorldSnapshot(buf: ArrayBuffer): DecodedWorldSnapshot | nu
     const state = (flags & 0x07) as PlayerState;
     const grounded = Boolean(flags & 8);
     const inkDive = Boolean(flags & 16);
+    const ropeActive = Boolean(flags & 32);
+    const surfing = Boolean(flags & 64);
+    const grabbing = Boolean(flags & 128);
     const x = dv.getUint16(off, true) / 10; off += 2;
     const y = dv.getUint16(off, true) / 10; off += 2;
     const vx = dv.getInt16(off, true) / 8; off += 2;
@@ -161,6 +192,15 @@ export function decodeWorldSnapshot(buf: ArrayBuffer): DecodedWorldSnapshot | nu
     const kos = dv.getUint8(off); off += 1;
     off += 2;
 
+    let ropeAnchorX = 0;
+    let ropeAnchorY = 0;
+    let ropeLen = 0;
+    if (ropeActive && off + 6 <= buf.byteLength) {
+      ropeAnchorX = dv.getUint16(off, true) / 10; off += 2;
+      ropeAnchorY = dv.getUint16(off, true) / 10; off += 2;
+      ropeLen = dv.getUint16(off, true) / 10; off += 2;
+    }
+
     let ragdollNodes: Array<{ x: number; y: number }> | undefined;
     if (state === PlayerState.RAGDOLL && off + MAX_RAGDOLL_NODES * 4 <= buf.byteLength) {
       ragdollNodes = [];
@@ -171,9 +211,47 @@ export function decodeWorldSnapshot(buf: ArrayBuffer): DecodedWorldSnapshot | nu
       }
     }
 
-    players.push({ slot, x, y, vx, vy, aimAngle, hp, ink, state, lastSeq, comboCount, kos, grounded, inkDive, ragdollNodes });
+    players.push({
+      slot, x, y, vx, vy, aimAngle, hp, ink, state, lastSeq, comboCount, kos,
+      grounded, inkDive, ropeActive, ropeAnchorX, ropeAnchorY, ropeLen, surfing, grabbing, ragdollNodes,
+    });
   }
   return { tick, timeLeft, orangeDom, blueDom, domProgress, domOwner, players };
+}
+
+export function encodeGimmickStates(states: GimmickRuntimeState[]): ArrayBuffer {
+  const capped = states.length > 64 ? states.slice(0, 64) : states;
+  const buf = new ArrayBuffer(2 + capped.length * 5);
+  const dv = new DataView(buf);
+  dv.setUint8(0, MSG_GIMMICK_SYNC);
+  dv.setUint8(1, capped.length);
+  let off = 2;
+  for (let i = 0; i < capped.length; i++) {
+    const s = capped[i];
+    dv.setUint8(off, i); off += 1;
+    dv.setInt16(off, Math.max(-32767, Math.min(32767, Math.round(s.angle * 500))), true); off += 2;
+    dv.setUint8(off, s.broken ? 1 : 0); off += 1;
+    dv.setUint8(off, Math.max(0, Math.min(255, Math.round(s.compression * 255)))); off += 1;
+  }
+  return buf;
+}
+
+export function decodeGimmickStates(buf: ArrayBuffer): DecodedGimmickState[] {
+  if (buf.byteLength < 2) return [];
+  const dv = new DataView(buf);
+  if (dv.getUint8(0) !== MSG_GIMMICK_SYNC) return [];
+  const count = dv.getUint8(1);
+  const out: DecodedGimmickState[] = [];
+  let off = 2;
+  for (let i = 0; i < count; i++) {
+    if (off + 5 > buf.byteLength) break;
+    const idx = dv.getUint8(off); off += 1;
+    const angle = dv.getInt16(off, true) / 500; off += 2;
+    const broken = dv.getUint8(off) !== 0; off += 1;
+    const compression = dv.getUint8(off) / 255; off += 1;
+    out.push({ idx, angle, broken, compression });
+  }
+  return out;
 }
 
 export function encodeInkDeltas(deltas: DirtyCellRecord[]): ArrayBuffer {

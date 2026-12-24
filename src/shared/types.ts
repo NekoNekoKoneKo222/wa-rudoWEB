@@ -13,6 +13,12 @@ export enum InkType {
   STICKY = 5,
   BOOST = 6,
   EXPLODE = 7,
+  // v1.1 New Ink Modules (powering all 8 mixing reactions)
+  MAGNET = 8,
+  HARDEN = 9,
+  FOAM = 10,
+  WIND = 11,
+  FREEZE = 12,
 }
 
 export enum WeaponId {
@@ -24,6 +30,15 @@ export enum WeaponId {
   INK_GRAPPLE = 5,
   PAINT_CANNON = 6,
   SPIN_YOYO = 7,
+  // v1.1 New Weapons (total 16)
+  INK_CHAINSAW = 8,
+  SPRING_GLOVE = 9,
+  PAINT_DISC = 10,
+  INK_VACUUM = 11,
+  INK_PILE_BUNKER = 12,
+  FLUID_HOSE = 13,
+  PAINT_BOOMERANG = 14,
+  GRAVITY_ANCHOR = 15,
 }
 
 export enum GameModeId {
@@ -40,6 +55,11 @@ export enum MapId {
   GRAVITY_CHAMBER = 'GRAVITY_CHAMBER',
   RAGDOLL_PARK = 'RAGDOLL_PARK',
   COLOR_RUINS = 'COLOR_RUINS',
+  // v1.1 New Physics Gimmick Maps (total 10)
+  GEAR_FACTORY = 'GEAR_FACTORY',
+  PENDULUM_TOWER = 'PENDULUM_TOWER',
+  FLOOD_CHANNEL = 'FLOOD_CHANNEL',
+  BROKEN_GRAVITY = 'BROKEN_GRAVITY',
 }
 
 export enum PlayerState {
@@ -89,6 +109,7 @@ export enum ScreenId {
   TITLE = 'TITLE',
   LOBBY = 'LOBBY',
   WEAPONS = 'WEAPONS',
+  GUIDE = 'GUIDE',
   PLAYING = 'PLAYING',
   RESULTS = 'RESULTS',
 }
@@ -297,6 +318,86 @@ export const INK_TYPES: Record<InkType, InkTypeConfig> = {
     accentSymbol: '✳',
     badgeColor: '#F43F5E',
   },
+  [InkType.MAGNET]: {
+    id: InkType.MAGNET,
+    code: 'MAG',
+    name: 'Magnet',
+    nameJa: '磁力',
+    effect: '金属ギミックや重力インクと反応し、強磁場を生む。',
+    friction: 0.9,
+    restitution: 0.12,
+    wallStick: 0.35,
+    gravityScale: 0.9,
+    speedMult: 1.02,
+    explodePower: 0,
+    viscosity: 0.55,
+    accentSymbol: 'Ω',
+    badgeColor: '#A78BFA',
+  },
+  [InkType.HARDEN]: {
+    id: InkType.HARDEN,
+    code: 'HRD',
+    name: 'Harden',
+    nameJa: '硬化',
+    effect: '高粘度の結晶インク。爆発と破片化、粘着と拘束を生む。',
+    friction: 1.35,
+    restitution: 0.45,
+    wallStick: 0.65,
+    gravityScale: 1.05,
+    speedMult: 0.92,
+    explodePower: 0,
+    viscosity: 0.88,
+    accentSymbol: '◆',
+    badgeColor: '#CBD5E1',
+  },
+  [InkType.FOAM]: {
+    id: InkType.FOAM,
+    code: 'FOM',
+    name: 'Foam',
+    nameJa: '発泡',
+    effect: '軽く広がる泡インク。風圧と混ざると大嵐になり広域塗装。',
+    friction: 0.65,
+    restitution: 0.55,
+    wallStick: 0.3,
+    gravityScale: 0.72,
+    speedMult: 1.15,
+    explodePower: 0,
+    viscosity: 0.2,
+    accentSymbol: '○',
+    badgeColor: '#67E8F9',
+  },
+  [InkType.WIND]: {
+    id: InkType.WIND,
+    code: 'WND',
+    name: 'Wind',
+    nameJa: '風圧',
+    effect: '流れ方向に気流を発生。重力・発泡と強烈な複合反応。',
+    friction: 0.4,
+    restitution: 0.32,
+    wallStick: 0.12,
+    gravityScale: 0.78,
+    speedMult: 1.32,
+    explodePower: 0,
+    viscosity: 0.15,
+    accentSymbol: '≈',
+    badgeColor: '#2DD4BF',
+  },
+  [InkType.FREEZE]: {
+    id: InkType.FREEZE,
+    code: 'FRZ',
+    name: 'Freeze',
+    nameJa: '氷結',
+    effect: '冷却硬化インク。スリップと混ざると超低摩擦の氷床を形成。',
+    friction: 0.08,
+    restitution: 0.38,
+    wallStick: 0.04,
+    gravityScale: 1.0,
+    speedMult: 1.36,
+    explodePower: 0,
+    viscosity: 0.22,
+    accentSymbol: '❄',
+    badgeColor: '#BAE6FD',
+  },
 };
 
 export interface WeaponConfig {
@@ -439,6 +540,111 @@ export const WEAPONS: WeaponConfig[] = [
     ragdollThreshold: 620,
     description: '長いリーチの回転多段ヒットでコンボ数を稼ぎながら広範囲にインクを撒く。',
   },
+  // === v1.1 New Weapons ===
+  {
+    id: WeaponId.INK_CHAINSAW,
+    name: 'Ink Chainsaw',
+    nameJa: 'インクチェーンソー',
+    role: '超近接連撃',
+    atk: 9, paint: 7, mob: 7, combo: 10,
+    shootDamage: 7, shootInkCost: 5, shootCooldown: 0.12, shootSpeed: 640, shootSpread: 0.25, shootCount: 2, shootRecoil: 40, shootRadius: 8,
+    lightDamage: 9, lightKnockback: 190, lightRange: 78, lightCooldown: 0.11,
+    heavyDamage: 26, heavyKnockback: 760, heavyRange: 96, heavyCooldown: 0.58, heavyInkCost: 16,
+    specialName: 'チェーンラッシュ', specialDamage: 22, specialKnockback: 690, specialCooldown: 2.5, specialInkCost: 22,
+    ragdollThreshold: 590,
+    description: '超高速の連続切断と周囲へのインク飛散で近距離コンボを刻み込む。',
+  },
+  {
+    id: WeaponId.SPRING_GLOVE,
+    name: 'Spring Glove',
+    nameJa: 'スプリンググローブ',
+    role: '伸縮強ノックバック',
+    atk: 9, paint: 6, mob: 7, combo: 8,
+    shootDamage: 12, shootInkCost: 9, shootCooldown: 0.34, shootSpeed: 980, shootSpread: 0.04, shootCount: 1, shootRecoil: 180, shootRadius: 12,
+    lightDamage: 15, lightKnockback: 620, lightRange: 126, lightCooldown: 0.28,
+    heavyDamage: 30, heavyKnockback: 1240, heavyRange: 148, heavyCooldown: 0.78, heavyInkCost: 18,
+    specialName: 'スプリングバースト', specialDamage: 26, specialKnockback: 1320, specialCooldown: 2.9, specialInkCost: 24,
+    ragdollThreshold: 500,
+    description: 'バネ式パンチで中距離から一気にラグドール化＆壁反射へ叩き込む。',
+  },
+  {
+    id: WeaponId.PAINT_DISC,
+    name: 'Paint Disc',
+    nameJa: 'ペイントディスク',
+    role: '壁反射コンボ',
+    atk: 7, paint: 9, mob: 8, combo: 9,
+    shootDamage: 11, shootInkCost: 9, shootCooldown: 0.32, shootSpeed: 960, shootSpread: 0.02, shootCount: 1, shootRecoil: 70, shootRadius: 13,
+    lightDamage: 12, lightKnockback: 310, lightRange: 82, lightCooldown: 0.24,
+    heavyDamage: 21, heavyKnockback: 790, heavyRange: 96, heavyCooldown: 0.62, heavyInkCost: 16,
+    specialName: 'マルチディスク', specialDamage: 13, specialKnockback: 460, specialCooldown: 2.6, specialInkCost: 24,
+    ragdollThreshold: 600,
+    description: '壁や床で最大5回反射し軌道上を塗り続けるピンボール円盤武器。',
+  },
+  {
+    id: WeaponId.INK_VACUUM,
+    name: 'Ink Vacuum',
+    nameJa: 'インクバキューム',
+    role: '吸引＆再利用',
+    atk: 6, paint: 8, mob: 7, combo: 7,
+    shootDamage: 14, shootInkCost: 6, shootCooldown: 0.28, shootSpeed: 1020, shootSpread: 0.06, shootCount: 1, shootRecoil: 220, shootRadius: 15,
+    lightDamage: 10, lightKnockback: -320, lightRange: 135, lightCooldown: 0.22,
+    heavyDamage: 25, heavyKnockback: 920, heavyRange: 110, heavyCooldown: 0.68, heavyInkCost: 14,
+    specialName: '吸引フィールド', specialDamage: 14, specialKnockback: 520, specialCooldown: 3.0, specialInkCost: 20,
+    ragdollThreshold: 590,
+    description: '敵インクを吸い取って自タンクへ還元し、圧縮弾として叩き返す。',
+  },
+  {
+    id: WeaponId.INK_PILE_BUNKER,
+    name: 'Ink Pile Bunker',
+    nameJa: 'パイルバンカー',
+    role: '瞬間超火力',
+    atk: 10, paint: 5, mob: 6, combo: 7,
+    shootDamage: 16, shootInkCost: 15, shootCooldown: 0.54, shootSpeed: 1180, shootSpread: 0.01, shootCount: 1, shootRecoil: 340, shootRadius: 12,
+    lightDamage: 20, lightKnockback: 680, lightRange: 76, lightCooldown: 0.42,
+    heavyDamage: 38, heavyKnockback: 1340, heavyRange: 94, heavyCooldown: 0.96, heavyInkCost: 22,
+    specialName: '地面穿孔インパクト', specialDamage: 32, specialKnockback: 1260, specialCooldown: 3.4, specialInkCost: 28,
+    ragdollThreshold: 450,
+    description: '一撃の破壊力と衝撃力は全武器最強。距離を詰めて貫通衝撃を撃ち込む。',
+  },
+  {
+    id: WeaponId.FLUID_HOSE,
+    name: 'Fluid Hose',
+    nameJa: 'フルイドホース',
+    role: '流体＆サーフィン起点',
+    atk: 6, paint: 10, mob: 8, combo: 8,
+    shootDamage: 6, shootInkCost: 4, shootCooldown: 0.08, shootSpeed: 840, shootSpread: 0.12, shootCount: 1, shootRecoil: 85, shootRadius: 10,
+    lightDamage: 10, lightKnockback: 380, lightRange: 104, lightCooldown: 0.24,
+    heavyDamage: 19, heavyKnockback: 820, heavyRange: 116, heavyCooldown: 0.64, heavyInkCost: 16,
+    specialName: 'インクウェーブ', specialDamage: 16, specialKnockback: 760, specialCooldown: 2.4, specialInkCost: 22,
+    ragdollThreshold: 620,
+    description: '大量の流動インクを連続噴射し、高速サーフィン経路と波を一瞬で作る。',
+  },
+  {
+    id: WeaponId.PAINT_BOOMERANG,
+    name: 'Paint Boomerang',
+    nameJa: 'ペイントブーメラン',
+    role: '往復マルチヒット',
+    atk: 8, paint: 9, mob: 8, combo: 9,
+    shootDamage: 12, shootInkCost: 10, shootCooldown: 0.36, shootSpeed: 890, shootSpread: 0.02, shootCount: 1, shootRecoil: 65, shootRadius: 14,
+    lightDamage: 12, lightKnockback: 340, lightRange: 96, lightCooldown: 0.24,
+    heavyDamage: 24, heavyKnockback: 840, heavyRange: 112, heavyCooldown: 0.66, heavyInkCost: 16,
+    specialName: 'ツインリターン', specialDamage: 16, specialKnockback: 600, specialCooldown: 2.7, specialInkCost: 24,
+    ragdollThreshold: 590,
+    description: '投げた後に自分の元へ戻る軌道で背後からの追撃と広域塗装を同時実現。',
+  },
+  {
+    id: WeaponId.GRAVITY_ANCHOR,
+    name: 'Gravity Anchor',
+    nameJa: 'グラビティアンカー',
+    role: '重力固定＆制圧',
+    atk: 8, paint: 7, mob: 6, combo: 10,
+    shootDamage: 13, shootInkCost: 11, shootCooldown: 0.42, shootSpeed: 760, shootSpread: 0.04, shootCount: 1, shootRecoil: 140, shootRadius: 14,
+    lightDamage: 14, lightKnockback: 460, lightRange: 102, lightCooldown: 0.30,
+    heavyDamage: 24, heavyKnockback: 920, heavyRange: 118, heavyCooldown: 0.72, heavyInkCost: 18,
+    specialName: '重力固定フィールド', specialDamage: 16, specialKnockback: 540, specialCooldown: 3.1, specialInkCost: 26,
+    ragdollThreshold: 560,
+    description: '着弾地点に引力アンカーを展開し、敵を引きずり込んでコンボへ繋げる。',
+  },
 ];
 
 export interface GameModeConfig {
@@ -513,7 +719,9 @@ export interface KeyBindings {
   special: string;
   tech: string;
   dive: string;
+  rope: string;
   grab: string;
+  surf: string;
 }
 
 export const DEFAULT_KEY_BINDINGS: KeyBindings = {
@@ -526,7 +734,9 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   special: 'KeyQ',
   tech: 'KeyR',
   dive: 'KeyF',
-  grab: 'KeyG',
+  rope: 'KeyG',
+  grab: 'KeyT',
+  surf: 'KeyC',
 };
 
 export interface TouchControlConfig {
@@ -579,7 +789,22 @@ export interface PlatformDef {
 
 export interface GimmickZone {
   id: string;
-  kind: 'GRAVITY_LOW' | 'GRAVITY_REVERSE' | 'CONVEYOR' | 'JUMP_PAD' | 'BUMPER' | 'DOMINATION';
+  kind:
+    | 'GRAVITY_LOW'
+    | 'GRAVITY_REVERSE'
+    | 'CONVEYOR'
+    | 'JUMP_PAD'
+    | 'BUMPER'
+    | 'DOMINATION'
+    // v1.1 8 Physics Gimmicks
+    | 'GEAR'
+    | 'PENDULUM_HAMMER'
+    | 'BREAK_BRIDGE'
+    | 'WATERWHEEL'
+    | 'FAN'
+    | 'TILT_PLATFORM'
+    | 'SPRING_FLOOR'
+    | 'GRAVITY_GENERATOR';
   x: number;
   y: number;
   w: number;
@@ -587,6 +812,34 @@ export interface GimmickZone {
   vx?: number;
   vy?: number;
   radius?: number;
+  speed?: number;
+  length?: number;
+  amp?: number;
+  power?: number;
+  phase?: number;
+}
+
+export interface GimmickRuntimeState {
+  id: string;
+  angle: number;
+  angVel: number;
+  broken: boolean;
+  hp: number;
+  respawnTimer: number;
+  compression: number;
+}
+
+export interface ActiveField {
+  id: number;
+  kind: string; // InkReactionId or 'GRAVITY_LOCK' | 'VACUUM'
+  ownerId: string;
+  team: Team;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
 }
 
 export interface MapConfig {
@@ -642,6 +895,13 @@ export const BTN_TECH = 1 << 6;
 export const BTN_DIVE = 1 << 7;
 export const BTN_GRAB = 1 << 8;
 export const BTN_DOWN = 1 << 9;
+// v1.1 New Context Input Bits
+export const BTN_ROPE = 1 << 10;
+export const BTN_SURF = 1 << 11;
+export const BTN_REEL_IN = 1 << 12;
+export const BTN_REEL_OUT = 1 << 13;
+export const BTN_THROW = 1 << 14;
+export const BTN_SLAM = 1 << 15;
 
 export interface RagdollNode {
   x: number;
@@ -723,9 +983,12 @@ export interface PlayerSim {
   comboTags: number; // bitmask of hit kinds for naming
   lastHitTime: number;
 
-  // Victim combo tracking (for infinite prevention & gravity scaling)
+  // Victim combo tracking (for infinite prevention, anti-bully protection & gravity scaling)
   takenComboCount: number;
   takenComboTimer: number;
+  takenComboDamage: number;
+  takenStunTime: number;
+  bulletImmunityTimer: number;
 
   // Match stats
   kos: number;
@@ -740,6 +1003,38 @@ export interface PlayerSim {
   lastProcessedSeq: number;
   inputBuffer: number; // buffered button press
   inputBufferTimer: number;
+
+  // v1.1 Ink Rope & Pendulum
+  ropeActive: boolean;
+  ropeAnchorX: number;
+  ropeAnchorY: number;
+  ropeAnchorPlatIdx: number;
+  ropeAnchorTargetId: string | null;
+  ropeLen: number;
+  ropeCooldown: number;
+  ropeTaut: boolean;
+
+  // v1.1 Ink Surfing
+  surfing: boolean;
+  surfWaveImpulse: number;
+
+  // v1.1 Ragdoll Grab & Throw
+  grabCooldown: number;
+  grabHoldTimer: number;
+  regrabImmunityTimer: number;
+  grabbedById: string | null;
+  thrownByAttackerId: string | null;
+  thrownTimer: number;
+
+  // v1.1 Special Physics Combo tracking
+  wallBounceComboCount: number;
+  inkTypesHitMask: number;
+  reactionChainCount: number;
+  lastReactionTime: number;
+  peakFallVy: number;
+  inGravityZone: boolean;
+  specialComboLabel: string;
+  specialComboTimer: number;
 }
 
 export interface ProjectileSim {
@@ -759,6 +1054,9 @@ export interface ProjectileSim {
   maxLife: number;
   gravityScale: number;
   isSpecial: boolean;
+  bouncesLeft?: number;
+  returning?: boolean;
+  isAnchor?: boolean;
 }
 
 export interface InkParticle {
@@ -792,7 +1090,12 @@ export interface FloatingCallout {
 }
 
 export interface SimEvent {
-  type: 'HIT' | 'SPLASH' | 'EXPLODE' | 'KO' | 'COMBO' | 'RAGDOLL_START' | 'RAGDOLL_END' | 'TECH' | 'SHOOT' | 'MELEE' | 'BOUNCE' | 'DOM_TICK' | 'COUNTDOWN' | 'MATCH_END';
+  type:
+    | 'HIT' | 'SPLASH' | 'EXPLODE' | 'KO' | 'COMBO'
+    | 'RAGDOLL_START' | 'RAGDOLL_END' | 'TECH' | 'SHOOT' | 'MELEE'
+    | 'BOUNCE' | 'DOM_TICK' | 'COUNTDOWN' | 'MATCH_END'
+    | 'MIX_REACTION' | 'SPECIAL_COMBO' | 'ROPE_ATTACH' | 'ROPE_DETACH' | 'GIMMICK_BREAK';
+  id?: number;
   x: number;
   y: number;
   team?: Team;
@@ -803,6 +1106,7 @@ export interface SimEvent {
   playerId?: string;
   targetId?: string;
   weapon?: WeaponId;
+  color?: string;
 }
 
 export interface RoomConfig {
@@ -896,6 +1200,16 @@ export interface HudSnapshot {
     comboTimer: number;
     kos: number;
     respawnTimer: number;
+    invulnTimer: number;
+    // v1.1 Live Context HUD flags
+    ropeActive: boolean;
+    ropeLenMeters: number;
+    surfing: boolean;
+    grabbingEnemy: boolean;
+    grabbedByEnemy: boolean;
+    grabCdRatio: number;
+    specialComboLabel: string;
+    specialComboTimer: number;
   } | null;
   fps: number;
   ping: number;

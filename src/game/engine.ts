@@ -6,9 +6,15 @@ import {
   BTN_HEAVY,
   BTN_JUMP,
   BTN_LIGHT,
+  BTN_REEL_IN,
+  BTN_REEL_OUT,
+  BTN_ROPE,
   BTN_SHOOT,
+  BTN_SLAM,
   BTN_SPECIAL,
+  BTN_SURF,
   BTN_TECH,
+  BTN_THROW,
   DEFAULT_SETTINGS,
   Difficulty,
   FIXED_DT,
@@ -36,7 +42,8 @@ import {
 } from '../shared/types';
 import { createPlayerSim, PaintPhysicsWorld } from '../shared/physics';
 import { generateBotInput } from '../shared/ai';
-import { DecodedWorldSnapshot } from '../shared/protocol';
+import { DecodedGimmickState, DecodedWorldSnapshot } from '../shared/protocol';
+import { PX_PER_METER, RAGDOLL_GRAB_CONFIG } from '../shared/v11config';
 import { PaintRenderer } from './renderer';
 import { SoundEngine } from './audio';
 import { GameNetworkClient } from './network';
@@ -103,6 +110,7 @@ export class PaintGameEngine {
   private inputSeq = 1;
   private unackedInputs: InputPacket[] = [];
   private remoteInterp = new Map<number, RemoteInterpEntry>();
+  private seenEventIds = new Set<number>();
   reconcileCount = 0;
 
   private onHudUpdate: (snap: HudSnapshot) => void;
@@ -145,6 +153,7 @@ export class PaintGameEngine {
       },
       onSnapshot: (snap) => this.applyServerSnapshot(snap),
       onInkDeltas: (deltas) => this.world.applyCellDeltas(deltas),
+      onGimmickSync: (states) => this.applyGimmickSync(states),
       onEvents: (events) => this.processEvents(events),
       onMatchEnd: (summary) => {
         this.summary = summary;
@@ -354,6 +363,11 @@ export class PaintGameEngine {
     this.emitHud();
   }
 
+  openGuide(): void {
+    this.screen = ScreenId.GUIDE;
+    this.emitHud();
+  }
+
   startTraining(): void {
     this.audio.unlock();
     this.net.disconnect();
@@ -425,7 +439,7 @@ export class PaintGameEngine {
         name: `CPU-${i + 1}`,
         team,
         weapon: ((i * 2 + 1) % WEAPONS.length) as WeaponId,
-        inkType: ((i * 3 + 1) % 8) as InkType,
+        inkType: ((i * 3 + 1) % 13) as InkType,
         isBot: true,
         difficulty: this.config.botDifficulty,
         ready: true,
@@ -492,6 +506,10 @@ export class PaintGameEngine {
     moveY = Math.max(-1, Math.min(1, moveY));
 
     let buttons = this.touchButtons;
+    const me = this.world.players.find(p => p.id === this.localId);
+    const holdingRagdoll = Boolean(me?.grabTargetId);
+    const ropeActive = Boolean(me?.ropeActive);
+
     if (this.keys.has(kb.jump) || this.keys.has('Space') || this.keys.has('ArrowUp')) buttons |= BTN_JUMP;
     if (this.keys.has(kb.down) || this.keys.has('ArrowDown')) buttons |= BTN_DOWN;
     if (this.keys.has(kb.dash) || this.keys.has('ShiftRight')) buttons |= BTN_DASH;
@@ -499,11 +517,25 @@ export class PaintGameEngine {
     if (this.keys.has(kb.special)) buttons |= BTN_SPECIAL;
     if (this.keys.has(kb.tech)) buttons |= BTN_TECH;
     if (this.keys.has(kb.dive)) buttons |= BTN_DIVE;
+    if (this.keys.has(kb.rope)) buttons |= BTN_ROPE;
     if (this.keys.has(kb.grab)) buttons |= BTN_GRAB;
-    if (this.mouseButtons & 1) buttons |= BTN_SHOOT;
-    if (this.mouseButtons & 4) buttons |= BTN_LIGHT;
+    if (this.keys.has(kb.surf)) buttons |= BTN_SURF;
 
-    const me = this.world.players.find(p => p.id === this.localId);
+    // Contextual rope reel controls on PC while attached
+    if (ropeActive) {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) buttons |= BTN_REEL_IN;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) buttons |= BTN_REEL_OUT;
+    }
+
+    // Contextual throw/slam on PC mouse buttons while holding a ragdoll
+    if (holdingRagdoll) {
+      if (this.mouseButtons & 1) buttons |= BTN_THROW;
+      if (this.mouseButtons & 4) buttons |= BTN_SLAM;
+    } else {
+      if (this.mouseButtons & 1) buttons |= BTN_SHOOT;
+      if (this.mouseButtons & 4) buttons |= BTN_LIGHT;
+    }
+
     let aimAngle = this.touchAimAngle;
     if (!this.touchAimActive && me) {
       aimAngle = Math.atan2(this.mouseWorldY - (me.y + me.h * 0.42), this.mouseWorldX - (me.x + me.w * 0.5));
@@ -517,6 +549,16 @@ export class PaintGameEngine {
       aimAngle,
       buttons,
     };
+  }
+
+  private applyGimmickSync(states: DecodedGimmickState[]): void {
+    for (const s of states) {
+      const target = this.world.gimmickStates[s.idx];
+      if (!target) continue;
+      target.angle = s.angle;
+      target.broken = s.broken;
+      target.compression = s.compression;
+    }
   }
 
   private applyServerSnapshot(snap: DecodedWorldSnapshot): void {
@@ -536,6 +578,18 @@ export class PaintGameEngine {
       p.state = sp.state;
       p.grounded = sp.grounded;
       p.inkDive = sp.inkDive;
+      p.surfing = sp.surfing;
+      if (p.id !== this.localId) {
+        p.ropeActive = sp.ropeActive;
+        p.ropeAnchorX = sp.ropeAnchorX;
+        p.ropeAnchorY = sp.ropeAnchorY;
+        p.ropeLen = sp.ropeLen;
+      } else if (sp.ropeActive !== p.ropeActive && Math.abs(sp.x - p.x) > 80) {
+        p.ropeActive = sp.ropeActive;
+        p.ropeAnchorX = sp.ropeAnchorX;
+        p.ropeAnchorY = sp.ropeAnchorY;
+        p.ropeLen = sp.ropeLen;
+      }
 
       if (p.id === this.localId) {
         // Server reconciliation for local player!
@@ -582,6 +636,11 @@ export class PaintGameEngine {
   private processEvents(events: SimEvent[]): void {
     const preset = QUALITY_PRESETS[this.adaptiveQuality];
     for (const ev of events) {
+      if (ev.id !== undefined) {
+        if (this.seenEventIds.has(ev.id)) continue;
+        this.seenEventIds.add(ev.id);
+        if (this.seenEventIds.size > 256) this.seenEventIds.clear();
+      }
       switch (ev.type) {
         case 'SHOOT':
           this.audio.playShoot(ev.weapon ?? WeaponId.PAINT_PISTOL);
@@ -610,12 +669,30 @@ export class PaintGameEngine {
           break;
         case 'TECH':
           this.audio.playTech();
-          this.renderer.spawnCallout(ev.x, ev.y - 26, 'TECH!', '#38BDF8', 22);
+          this.renderer.spawnCallout(ev.x, ev.y - 28, ev.text || 'TECH!', '#38BDF8', ev.text === 'COMBO BREAK!' ? 32 : 22);
           break;
         case 'KO':
           this.audio.playKO();
           this.renderer.spawnExplosion(ev.x, ev.y, 175, ev.team ?? Team.ORANGE, InkType.NORMAL, preset);
           this.renderer.spawnCallout(ev.x, ev.y - 30, 'KO!', '#FEF08A', 42, ev.text);
+          break;
+        case 'ROPE_ATTACH':
+          this.audio.playRope();
+          this.renderer.spawnSplash(ev.x, ev.y, ev.team ?? Team.ORANGE, ev.inkType ?? InkType.NORMAL, 6, preset);
+          break;
+        case 'MIX_REACTION':
+          this.audio.playReaction();
+          this.renderer.spawnExplosion(ev.x, ev.y, Math.min(180, ev.amount ?? 120), ev.team ?? Team.ORANGE, ev.inkType ?? InkType.NORMAL, preset);
+          this.renderer.spawnCallout(ev.x, ev.y - 28, ev.text || 'MIX!', ev.color || '#67E8F9', 26, 'INK REACTION');
+          break;
+        case 'SPECIAL_COMBO':
+          this.audio.playSpecialCombo();
+          this.renderer.spawnCallout(ev.x, ev.y - 42, ev.text || 'SPECIAL!', '#FACC15', 34, `+${ev.amount ?? 200} PT`);
+          break;
+        case 'GIMMICK_BREAK':
+          this.audio.playExplode();
+          this.renderer.addShake(10, preset);
+          this.renderer.spawnCallout(ev.x, ev.y - 20, ev.text || 'BREAK!', '#F59E0B', 26);
           break;
         case 'COUNTDOWN':
           this.audio.playCountdown(ev.amount ?? 0);
@@ -817,6 +894,16 @@ export class PaintGameEngine {
         comboTimer: me.comboTimer,
         kos: me.kos,
         respawnTimer: me.respawnTimer,
+        invulnTimer: Number(me.invulnTimer.toFixed(2)),
+        // v1.1 Live Context HUD flags
+        ropeActive: me.ropeActive,
+        ropeLenMeters: Number((me.ropeLen / PX_PER_METER).toFixed(1)),
+        surfing: me.surfing,
+        grabbingEnemy: Boolean(me.grabTargetId),
+        grabbedByEnemy: Boolean(me.grabbedById),
+        grabCdRatio: Math.min(1, me.grabCooldown / RAGDOLL_GRAB_CONFIG.cooldownSec),
+        specialComboLabel: me.specialComboLabel,
+        specialComboTimer: Number(me.specialComboTimer.toFixed(2)),
       } : null,
       fps: this.fps,
       ping: this.isOnline ? this.net.ping : (this.net.netSim.enabled ? Math.round(this.net.netSim.latencyMs / 2) : 0),

@@ -151,6 +151,86 @@ var INK_TYPES = {
     viscosity: 0.48,
     accentSymbol: "\u2733",
     badgeColor: "#F43F5E"
+  },
+  [8 /* MAGNET */]: {
+    id: 8 /* MAGNET */,
+    code: "MAG",
+    name: "Magnet",
+    nameJa: "\u78C1\u529B",
+    effect: "\u91D1\u5C5E\u30AE\u30DF\u30C3\u30AF\u3084\u91CD\u529B\u30A4\u30F3\u30AF\u3068\u53CD\u5FDC\u3057\u3001\u5F37\u78C1\u5834\u3092\u751F\u3080\u3002",
+    friction: 0.9,
+    restitution: 0.12,
+    wallStick: 0.35,
+    gravityScale: 0.9,
+    speedMult: 1.02,
+    explodePower: 0,
+    viscosity: 0.55,
+    accentSymbol: "\u03A9",
+    badgeColor: "#A78BFA"
+  },
+  [9 /* HARDEN */]: {
+    id: 9 /* HARDEN */,
+    code: "HRD",
+    name: "Harden",
+    nameJa: "\u786C\u5316",
+    effect: "\u9AD8\u7C98\u5EA6\u306E\u7D50\u6676\u30A4\u30F3\u30AF\u3002\u7206\u767A\u3068\u7834\u7247\u5316\u3001\u7C98\u7740\u3068\u62D8\u675F\u3092\u751F\u3080\u3002",
+    friction: 1.35,
+    restitution: 0.45,
+    wallStick: 0.65,
+    gravityScale: 1.05,
+    speedMult: 0.92,
+    explodePower: 0,
+    viscosity: 0.88,
+    accentSymbol: "\u25C6",
+    badgeColor: "#CBD5E1"
+  },
+  [10 /* FOAM */]: {
+    id: 10 /* FOAM */,
+    code: "FOM",
+    name: "Foam",
+    nameJa: "\u767A\u6CE1",
+    effect: "\u8EFD\u304F\u5E83\u304C\u308B\u6CE1\u30A4\u30F3\u30AF\u3002\u98A8\u5727\u3068\u6DF7\u3056\u308B\u3068\u5927\u5D50\u306B\u306A\u308A\u5E83\u57DF\u5857\u88C5\u3002",
+    friction: 0.65,
+    restitution: 0.55,
+    wallStick: 0.3,
+    gravityScale: 0.72,
+    speedMult: 1.15,
+    explodePower: 0,
+    viscosity: 0.2,
+    accentSymbol: "\u25CB",
+    badgeColor: "#67E8F9"
+  },
+  [11 /* WIND */]: {
+    id: 11 /* WIND */,
+    code: "WND",
+    name: "Wind",
+    nameJa: "\u98A8\u5727",
+    effect: "\u6D41\u308C\u65B9\u5411\u306B\u6C17\u6D41\u3092\u767A\u751F\u3002\u91CD\u529B\u30FB\u767A\u6CE1\u3068\u5F37\u70C8\u306A\u8907\u5408\u53CD\u5FDC\u3002",
+    friction: 0.4,
+    restitution: 0.32,
+    wallStick: 0.12,
+    gravityScale: 0.78,
+    speedMult: 1.32,
+    explodePower: 0,
+    viscosity: 0.15,
+    accentSymbol: "\u2248",
+    badgeColor: "#2DD4BF"
+  },
+  [12 /* FREEZE */]: {
+    id: 12 /* FREEZE */,
+    code: "FRZ",
+    name: "Freeze",
+    nameJa: "\u6C37\u7D50",
+    effect: "\u51B7\u5374\u786C\u5316\u30A4\u30F3\u30AF\u3002\u30B9\u30EA\u30C3\u30D7\u3068\u6DF7\u3056\u308B\u3068\u8D85\u4F4E\u6469\u64E6\u306E\u6C37\u5E8A\u3092\u5F62\u6210\u3002",
+    friction: 0.08,
+    restitution: 0.38,
+    wallStick: 0.04,
+    gravityScale: 1,
+    speedMult: 1.36,
+    explodePower: 0,
+    viscosity: 0.22,
+    accentSymbol: "\u2744",
+    badgeColor: "#BAE6FD"
   }
 };
 var WEAPONS = [
@@ -425,6 +505,279 @@ var WEAPONS = [
     specialInkCost: 22,
     ragdollThreshold: 620,
     description: "\u9577\u3044\u30EA\u30FC\u30C1\u306E\u56DE\u8EE2\u591A\u6BB5\u30D2\u30C3\u30C8\u3067\u30B3\u30F3\u30DC\u6570\u3092\u7A3C\u304E\u306A\u304C\u3089\u5E83\u7BC4\u56F2\u306B\u30A4\u30F3\u30AF\u3092\u6492\u304F\u3002"
+  },
+  // === v1.1 New Weapons ===
+  {
+    id: 8 /* INK_CHAINSAW */,
+    name: "Ink Chainsaw",
+    nameJa: "\u30A4\u30F3\u30AF\u30C1\u30A7\u30FC\u30F3\u30BD\u30FC",
+    role: "\u8D85\u8FD1\u63A5\u9023\u6483",
+    atk: 9,
+    paint: 7,
+    mob: 7,
+    combo: 10,
+    shootDamage: 7,
+    shootInkCost: 5,
+    shootCooldown: 0.12,
+    shootSpeed: 640,
+    shootSpread: 0.25,
+    shootCount: 2,
+    shootRecoil: 40,
+    shootRadius: 8,
+    lightDamage: 9,
+    lightKnockback: 190,
+    lightRange: 78,
+    lightCooldown: 0.11,
+    heavyDamage: 26,
+    heavyKnockback: 760,
+    heavyRange: 96,
+    heavyCooldown: 0.58,
+    heavyInkCost: 16,
+    specialName: "\u30C1\u30A7\u30FC\u30F3\u30E9\u30C3\u30B7\u30E5",
+    specialDamage: 22,
+    specialKnockback: 690,
+    specialCooldown: 2.5,
+    specialInkCost: 22,
+    ragdollThreshold: 590,
+    description: "\u8D85\u9AD8\u901F\u306E\u9023\u7D9A\u5207\u65AD\u3068\u5468\u56F2\u3078\u306E\u30A4\u30F3\u30AF\u98DB\u6563\u3067\u8FD1\u8DDD\u96E2\u30B3\u30F3\u30DC\u3092\u523B\u307F\u8FBC\u3080\u3002"
+  },
+  {
+    id: 9 /* SPRING_GLOVE */,
+    name: "Spring Glove",
+    nameJa: "\u30B9\u30D7\u30EA\u30F3\u30B0\u30B0\u30ED\u30FC\u30D6",
+    role: "\u4F38\u7E2E\u5F37\u30CE\u30C3\u30AF\u30D0\u30C3\u30AF",
+    atk: 9,
+    paint: 6,
+    mob: 7,
+    combo: 8,
+    shootDamage: 12,
+    shootInkCost: 9,
+    shootCooldown: 0.34,
+    shootSpeed: 980,
+    shootSpread: 0.04,
+    shootCount: 1,
+    shootRecoil: 180,
+    shootRadius: 12,
+    lightDamage: 15,
+    lightKnockback: 620,
+    lightRange: 126,
+    lightCooldown: 0.28,
+    heavyDamage: 30,
+    heavyKnockback: 1240,
+    heavyRange: 148,
+    heavyCooldown: 0.78,
+    heavyInkCost: 18,
+    specialName: "\u30B9\u30D7\u30EA\u30F3\u30B0\u30D0\u30FC\u30B9\u30C8",
+    specialDamage: 26,
+    specialKnockback: 1320,
+    specialCooldown: 2.9,
+    specialInkCost: 24,
+    ragdollThreshold: 500,
+    description: "\u30D0\u30CD\u5F0F\u30D1\u30F3\u30C1\u3067\u4E2D\u8DDD\u96E2\u304B\u3089\u4E00\u6C17\u306B\u30E9\u30B0\u30C9\u30FC\u30EB\u5316\uFF06\u58C1\u53CD\u5C04\u3078\u53E9\u304D\u8FBC\u3080\u3002"
+  },
+  {
+    id: 10 /* PAINT_DISC */,
+    name: "Paint Disc",
+    nameJa: "\u30DA\u30A4\u30F3\u30C8\u30C7\u30A3\u30B9\u30AF",
+    role: "\u58C1\u53CD\u5C04\u30B3\u30F3\u30DC",
+    atk: 7,
+    paint: 9,
+    mob: 8,
+    combo: 9,
+    shootDamage: 11,
+    shootInkCost: 9,
+    shootCooldown: 0.32,
+    shootSpeed: 960,
+    shootSpread: 0.02,
+    shootCount: 1,
+    shootRecoil: 70,
+    shootRadius: 13,
+    lightDamage: 12,
+    lightKnockback: 310,
+    lightRange: 82,
+    lightCooldown: 0.24,
+    heavyDamage: 21,
+    heavyKnockback: 790,
+    heavyRange: 96,
+    heavyCooldown: 0.62,
+    heavyInkCost: 16,
+    specialName: "\u30DE\u30EB\u30C1\u30C7\u30A3\u30B9\u30AF",
+    specialDamage: 13,
+    specialKnockback: 460,
+    specialCooldown: 2.6,
+    specialInkCost: 24,
+    ragdollThreshold: 600,
+    description: "\u58C1\u3084\u5E8A\u3067\u6700\u59275\u56DE\u53CD\u5C04\u3057\u8ECC\u9053\u4E0A\u3092\u5857\u308A\u7D9A\u3051\u308B\u30D4\u30F3\u30DC\u30FC\u30EB\u5186\u76E4\u6B66\u5668\u3002"
+  },
+  {
+    id: 11 /* INK_VACUUM */,
+    name: "Ink Vacuum",
+    nameJa: "\u30A4\u30F3\u30AF\u30D0\u30AD\u30E5\u30FC\u30E0",
+    role: "\u5438\u5F15\uFF06\u518D\u5229\u7528",
+    atk: 6,
+    paint: 8,
+    mob: 7,
+    combo: 7,
+    shootDamage: 14,
+    shootInkCost: 6,
+    shootCooldown: 0.28,
+    shootSpeed: 1020,
+    shootSpread: 0.06,
+    shootCount: 1,
+    shootRecoil: 220,
+    shootRadius: 15,
+    lightDamage: 10,
+    lightKnockback: -320,
+    lightRange: 135,
+    lightCooldown: 0.22,
+    heavyDamage: 25,
+    heavyKnockback: 920,
+    heavyRange: 110,
+    heavyCooldown: 0.68,
+    heavyInkCost: 14,
+    specialName: "\u5438\u5F15\u30D5\u30A3\u30FC\u30EB\u30C9",
+    specialDamage: 14,
+    specialKnockback: 520,
+    specialCooldown: 3,
+    specialInkCost: 20,
+    ragdollThreshold: 590,
+    description: "\u6575\u30A4\u30F3\u30AF\u3092\u5438\u3044\u53D6\u3063\u3066\u81EA\u30BF\u30F3\u30AF\u3078\u9084\u5143\u3057\u3001\u5727\u7E2E\u5F3E\u3068\u3057\u3066\u53E9\u304D\u8FD4\u3059\u3002"
+  },
+  {
+    id: 12 /* INK_PILE_BUNKER */,
+    name: "Ink Pile Bunker",
+    nameJa: "\u30D1\u30A4\u30EB\u30D0\u30F3\u30AB\u30FC",
+    role: "\u77AC\u9593\u8D85\u706B\u529B",
+    atk: 10,
+    paint: 5,
+    mob: 6,
+    combo: 7,
+    shootDamage: 16,
+    shootInkCost: 15,
+    shootCooldown: 0.54,
+    shootSpeed: 1180,
+    shootSpread: 0.01,
+    shootCount: 1,
+    shootRecoil: 340,
+    shootRadius: 12,
+    lightDamage: 20,
+    lightKnockback: 680,
+    lightRange: 76,
+    lightCooldown: 0.42,
+    heavyDamage: 38,
+    heavyKnockback: 1340,
+    heavyRange: 94,
+    heavyCooldown: 0.96,
+    heavyInkCost: 22,
+    specialName: "\u5730\u9762\u7A7F\u5B54\u30A4\u30F3\u30D1\u30AF\u30C8",
+    specialDamage: 32,
+    specialKnockback: 1260,
+    specialCooldown: 3.4,
+    specialInkCost: 28,
+    ragdollThreshold: 450,
+    description: "\u4E00\u6483\u306E\u7834\u58CA\u529B\u3068\u885D\u6483\u529B\u306F\u5168\u6B66\u5668\u6700\u5F37\u3002\u8DDD\u96E2\u3092\u8A70\u3081\u3066\u8CAB\u901A\u885D\u6483\u3092\u6483\u3061\u8FBC\u3080\u3002"
+  },
+  {
+    id: 13 /* FLUID_HOSE */,
+    name: "Fluid Hose",
+    nameJa: "\u30D5\u30EB\u30A4\u30C9\u30DB\u30FC\u30B9",
+    role: "\u6D41\u4F53\uFF06\u30B5\u30FC\u30D5\u30A3\u30F3\u8D77\u70B9",
+    atk: 6,
+    paint: 10,
+    mob: 8,
+    combo: 8,
+    shootDamage: 6,
+    shootInkCost: 4,
+    shootCooldown: 0.08,
+    shootSpeed: 840,
+    shootSpread: 0.12,
+    shootCount: 1,
+    shootRecoil: 85,
+    shootRadius: 10,
+    lightDamage: 10,
+    lightKnockback: 380,
+    lightRange: 104,
+    lightCooldown: 0.24,
+    heavyDamage: 19,
+    heavyKnockback: 820,
+    heavyRange: 116,
+    heavyCooldown: 0.64,
+    heavyInkCost: 16,
+    specialName: "\u30A4\u30F3\u30AF\u30A6\u30A7\u30FC\u30D6",
+    specialDamage: 16,
+    specialKnockback: 760,
+    specialCooldown: 2.4,
+    specialInkCost: 22,
+    ragdollThreshold: 620,
+    description: "\u5927\u91CF\u306E\u6D41\u52D5\u30A4\u30F3\u30AF\u3092\u9023\u7D9A\u5674\u5C04\u3057\u3001\u9AD8\u901F\u30B5\u30FC\u30D5\u30A3\u30F3\u7D4C\u8DEF\u3068\u6CE2\u3092\u4E00\u77AC\u3067\u4F5C\u308B\u3002"
+  },
+  {
+    id: 14 /* PAINT_BOOMERANG */,
+    name: "Paint Boomerang",
+    nameJa: "\u30DA\u30A4\u30F3\u30C8\u30D6\u30FC\u30E1\u30E9\u30F3",
+    role: "\u5F80\u5FA9\u30DE\u30EB\u30C1\u30D2\u30C3\u30C8",
+    atk: 8,
+    paint: 9,
+    mob: 8,
+    combo: 9,
+    shootDamage: 12,
+    shootInkCost: 10,
+    shootCooldown: 0.36,
+    shootSpeed: 890,
+    shootSpread: 0.02,
+    shootCount: 1,
+    shootRecoil: 65,
+    shootRadius: 14,
+    lightDamage: 12,
+    lightKnockback: 340,
+    lightRange: 96,
+    lightCooldown: 0.24,
+    heavyDamage: 24,
+    heavyKnockback: 840,
+    heavyRange: 112,
+    heavyCooldown: 0.66,
+    heavyInkCost: 16,
+    specialName: "\u30C4\u30A4\u30F3\u30EA\u30BF\u30FC\u30F3",
+    specialDamage: 16,
+    specialKnockback: 600,
+    specialCooldown: 2.7,
+    specialInkCost: 24,
+    ragdollThreshold: 590,
+    description: "\u6295\u3052\u305F\u5F8C\u306B\u81EA\u5206\u306E\u5143\u3078\u623B\u308B\u8ECC\u9053\u3067\u80CC\u5F8C\u304B\u3089\u306E\u8FFD\u6483\u3068\u5E83\u57DF\u5857\u88C5\u3092\u540C\u6642\u5B9F\u73FE\u3002"
+  },
+  {
+    id: 15 /* GRAVITY_ANCHOR */,
+    name: "Gravity Anchor",
+    nameJa: "\u30B0\u30E9\u30D3\u30C6\u30A3\u30A2\u30F3\u30AB\u30FC",
+    role: "\u91CD\u529B\u56FA\u5B9A\uFF06\u5236\u5727",
+    atk: 8,
+    paint: 7,
+    mob: 6,
+    combo: 10,
+    shootDamage: 13,
+    shootInkCost: 11,
+    shootCooldown: 0.42,
+    shootSpeed: 760,
+    shootSpread: 0.04,
+    shootCount: 1,
+    shootRecoil: 140,
+    shootRadius: 14,
+    lightDamage: 14,
+    lightKnockback: 460,
+    lightRange: 102,
+    lightCooldown: 0.3,
+    heavyDamage: 24,
+    heavyKnockback: 920,
+    heavyRange: 118,
+    heavyCooldown: 0.72,
+    heavyInkCost: 18,
+    specialName: "\u91CD\u529B\u56FA\u5B9A\u30D5\u30A3\u30FC\u30EB\u30C9",
+    specialDamage: 16,
+    specialKnockback: 540,
+    specialCooldown: 3.1,
+    specialInkCost: 26,
+    ragdollThreshold: 560,
+    description: "\u7740\u5F3E\u5730\u70B9\u306B\u5F15\u529B\u30A2\u30F3\u30AB\u30FC\u3092\u5C55\u958B\u3057\u3001\u6575\u3092\u5F15\u304D\u305A\u308A\u8FBC\u3093\u3067\u30B3\u30F3\u30DC\u3078\u7E4B\u3052\u308B\u3002"
   }
 ];
 var GAME_MODES = [
@@ -471,7 +824,9 @@ var DEFAULT_KEY_BINDINGS = {
   special: "KeyQ",
   tech: "KeyR",
   dive: "KeyF",
-  grab: "KeyG"
+  rope: "KeyG",
+  grab: "KeyT",
+  surf: "KeyC"
 };
 var DEFAULT_SETTINGS = {
   quality: "HIGH" /* HIGH */,
@@ -497,6 +852,12 @@ var BTN_TECH = 1 << 6;
 var BTN_DIVE = 1 << 7;
 var BTN_GRAB = 1 << 8;
 var BTN_DOWN = 1 << 9;
+var BTN_ROPE = 1 << 10;
+var BTN_SURF = 1 << 11;
+var BTN_REEL_IN = 1 << 12;
+var BTN_REEL_OUT = 1 << 13;
+var BTN_THROW = 1 << 14;
+var BTN_SLAM = 1 << 15;
 
 // src/shared/maps.ts
 var MAPS = {
@@ -724,9 +1085,308 @@ var MAPS = {
       { id: "pad_r", kind: "JUMP_PAD", x: 1656, y: 948, w: 96, h: 24, vy: -980 },
       { id: "dom", kind: "DOMINATION", x: 740, y: 588, w: 440, h: 180 }
     ]
+  },
+  // === v1.1 NEW MAPS ===
+  ["GEAR_FACTORY" /* GEAR_FACTORY */]: {
+    id: "GEAR_FACTORY" /* GEAR_FACTORY */,
+    name: "GEAR FACTORY",
+    nameJa: "\u30AE\u30A2\u30D5\u30A1\u30AF\u30C8\u30EA\u30FC",
+    theme: "\u6B6F\u8ECA\u30FB\u6C34\u8ECA\u30FB\u5DE8\u5927\u30D5\u30A1\u30F3",
+    bgTop: "#CBD5E1",
+    bgBottom: "#94A3B8",
+    gridColor: "rgba(15,23,42,0.09)",
+    platformFill: "#334155",
+    platformEdge: "#0F172A",
+    accent: "#F59E0B",
+    gravityScale: 1,
+    defaultFriction: 0.95,
+    spawns: {
+      orange: [{ x: 200, y: 780 }, { x: 320, y: 460 }],
+      blue: [{ x: 1720, y: 780 }, { x: 1600, y: 460 }]
+    },
+    platforms: [
+      { id: "floor", x: 0, y: 972, w: 1920, h: 108, paintable: true },
+      { id: "ceil", x: 0, y: 0, w: 1920, h: 48, paintable: true },
+      { id: "wall_l", x: 0, y: 48, w: 48, h: 924, paintable: true },
+      { id: "wall_r", x: 1872, y: 48, w: 48, h: 924, paintable: true },
+      { id: "gf_l", x: 144, y: 660, w: 360, h: 44, paintable: true },
+      { id: "gf_r", x: 1416, y: 660, w: 360, h: 44, paintable: true },
+      { id: "gf_mid", x: 744, y: 468, w: 432, h: 44, paintable: true },
+      { id: "gf_top_l", x: 264, y: 312, w: 288, h: 44, paintable: true },
+      { id: "gf_top_r", x: 1368, y: 312, w: 288, h: 44, paintable: true }
+    ],
+    gimmicks: [
+      { id: "gear_1", kind: "GEAR", x: 540, y: 740, w: 144, h: 144, radius: 72, speed: 2.2 },
+      { id: "gear_2", kind: "GEAR", x: 1236, y: 740, w: 144, h: 144, radius: 72, speed: -2.2 },
+      { id: "wheel_c", kind: "WATERWHEEL", x: 876, y: 690, w: 168, h: 168, radius: 84, speed: 1.5 },
+      { id: "fan_l", kind: "FAN", x: 72, y: 400, w: 180, h: 240, vx: 680, vy: -220 },
+      { id: "fan_r", kind: "FAN", x: 1668, y: 400, w: 180, h: 240, vx: -680, vy: -220 },
+      { id: "dom", kind: "DOMINATION", x: 740, y: 292, w: 440, h: 176 }
+    ]
+  },
+  ["PENDULUM_TOWER" /* PENDULUM_TOWER */]: {
+    id: "PENDULUM_TOWER" /* PENDULUM_TOWER */,
+    name: "PENDULUM TOWER",
+    nameJa: "\u30DA\u30F3\u30C7\u30E5\u30E9\u30E0\u30BF\u30EF\u30FC",
+    theme: "\u632F\u308A\u5B50\u30CF\u30F3\u30DE\u30FC\uFF06\u30ED\u30FC\u30D7\u7E26\u9577\u5854",
+    bgTop: "#334155",
+    bgBottom: "#1E293B",
+    gridColor: "rgba(148,163,184,0.1)",
+    platformFill: "#475569",
+    platformEdge: "#F97316",
+    accent: "#F97316",
+    gravityScale: 0.96,
+    defaultFriction: 1,
+    spawns: {
+      orange: [{ x: 260, y: 800 }, { x: 400, y: 420 }],
+      blue: [{ x: 1660, y: 800 }, { x: 1520, y: 420 }]
+    },
+    platforms: [
+      { id: "floor", x: 0, y: 972, w: 1920, h: 108, paintable: true },
+      { id: "ceil", x: 0, y: 0, w: 1920, h: 48, paintable: true },
+      { id: "wall_l", x: 0, y: 48, w: 48, h: 924, paintable: true },
+      { id: "wall_r", x: 1872, y: 48, w: 48, h: 924, paintable: true },
+      { id: "pt_l1", x: 168, y: 720, w: 288, h: 44, paintable: true },
+      { id: "pt_r1", x: 1464, y: 720, w: 288, h: 44, paintable: true },
+      { id: "pt_l2", x: 288, y: 456, w: 264, h: 44, paintable: true },
+      { id: "pt_r2", x: 1368, y: 456, w: 264, h: 44, paintable: true },
+      { id: "pt_mid", x: 792, y: 696, w: 336, h: 44, paintable: true },
+      { id: "pt_anchor_1", x: 576, y: 216, w: 120, h: 48, paintable: true },
+      { id: "pt_anchor_2", x: 1224, y: 216, w: 120, h: 48, paintable: true }
+    ],
+    gimmicks: [
+      { id: "pend_c", kind: "PENDULUM_HAMMER", x: 960, y: 72, w: 80, h: 80, length: 420, amp: 1.05, speed: 1.6, radius: 44, phase: 0 },
+      { id: "pend_l", kind: "PENDULUM_HAMMER", x: 520, y: 72, w: 72, h: 72, length: 280, amp: 0.85, speed: 2, radius: 36, phase: 1.2 },
+      { id: "pend_r", kind: "PENDULUM_HAMMER", x: 1400, y: 72, w: 72, h: 72, length: 280, amp: 0.85, speed: 2, radius: 36, phase: 4.3 },
+      { id: "spr_l", kind: "SPRING_FLOOR", x: 260, y: 944, w: 130, h: 28, power: 1.35 },
+      { id: "spr_r", kind: "SPRING_FLOOR", x: 1530, y: 944, w: 130, h: 28, power: 1.35 },
+      { id: "dom", kind: "DOMINATION", x: 760, y: 520, w: 400, h: 176 }
+    ]
+  },
+  ["FLOOD_CHANNEL" /* FLOOD_CHANNEL */]: {
+    id: "FLOOD_CHANNEL" /* FLOOD_CHANNEL */,
+    name: "FLOOD CHANNEL",
+    nameJa: "\u30D5\u30E9\u30C3\u30C9\u30C1\u30E3\u30F3\u30CD\u30EB",
+    theme: "\u30B5\u30FC\u30D5\u30A3\u30F3\u7279\u5316\u30FB\u5927\u91CF\u6D41\u52D5\u30A4\u30F3\u30AF",
+    bgTop: "#B8E0EE",
+    bgBottom: "#D8F1F7",
+    gridColor: "rgba(6,182,212,0.1)",
+    platformFill: "#1E3A5F",
+    platformEdge: "#0891B2",
+    accent: "#06B6D4",
+    gravityScale: 1,
+    defaultFriction: 0.42,
+    spawns: {
+      orange: [{ x: 220, y: 780 }, { x: 340, y: 500 }],
+      blue: [{ x: 1700, y: 780 }, { x: 1580, y: 500 }]
+    },
+    platforms: [
+      { id: "floor", x: 0, y: 972, w: 1920, h: 108, paintable: true, frictionMult: 0.25 },
+      { id: "ceil", x: 0, y: 0, w: 1920, h: 48, paintable: true },
+      { id: "wall_l", x: 0, y: 48, w: 48, h: 924, paintable: true },
+      { id: "wall_r", x: 1872, y: 48, w: 48, h: 924, paintable: true },
+      { id: "fc_deck_l", x: 144, y: 720, w: 528, h: 44, paintable: true, frictionMult: 0.2 },
+      { id: "fc_deck_r", x: 1248, y: 720, w: 528, h: 44, paintable: true, frictionMult: 0.2 },
+      { id: "fc_mid", x: 648, y: 552, w: 624, h: 44, paintable: true, frictionMult: 0.18 },
+      { id: "fc_hi_l", x: 240, y: 384, w: 312, h: 44, paintable: true },
+      { id: "fc_hi_r", x: 1368, y: 384, w: 312, h: 44, paintable: true }
+    ],
+    gimmicks: [
+      { id: "conv_f1", kind: "CONVEYOR", x: 144, y: 700, w: 528, h: 24, vx: 320 },
+      { id: "conv_f2", kind: "CONVEYOR", x: 1248, y: 700, w: 528, h: 24, vx: -320 },
+      { id: "fan_up", kind: "FAN", x: 820, y: 760, w: 280, h: 212, vx: 0, vy: -960 },
+      { id: "wheel_l", kind: "WATERWHEEL", x: 560, y: 800, w: 128, h: 128, radius: 64, speed: 2 },
+      { id: "wheel_r", kind: "WATERWHEEL", x: 1232, y: 800, w: 128, h: 128, radius: 64, speed: -2 },
+      { id: "dom", kind: "DOMINATION", x: 740, y: 376, w: 440, h: 176 }
+    ]
+  },
+  ["BROKEN_GRAVITY" /* BROKEN_GRAVITY */]: {
+    id: "BROKEN_GRAVITY" /* BROKEN_GRAVITY */,
+    name: "BROKEN GRAVITY",
+    nameJa: "\u30D6\u30ED\u30FC\u30AF\u30F3\u30B0\u30E9\u30D3\u30C6\u30A3",
+    theme: "\u91CD\u529B\u767A\u751F\u88C5\u7F6E\u30FB\u50BE\u304F\u8DB3\u5834\u30FB\u58CA\u308C\u308B\u6A4B",
+    bgTop: "#1E1B3A",
+    bgBottom: "#111827",
+    gridColor: "rgba(167,139,250,0.12)",
+    platformFill: "#312E81",
+    platformEdge: "#A78BFA",
+    accent: "#A78BFA",
+    gravityScale: 0.85,
+    defaultFriction: 1,
+    spawns: {
+      orange: [{ x: 240, y: 780 }, { x: 240, y: 400 }],
+      blue: [{ x: 1680, y: 780 }, { x: 1680, y: 400 }]
+    },
+    platforms: [
+      { id: "floor", x: 0, y: 972, w: 1920, h: 108, paintable: true },
+      { id: "ceil", x: 0, y: 0, w: 1920, h: 48, paintable: true },
+      { id: "wall_l", x: 0, y: 48, w: 48, h: 924, paintable: true },
+      { id: "wall_r", x: 1872, y: 48, w: 48, h: 924, paintable: true },
+      { id: "bg_l", x: 144, y: 696, w: 312, h: 44, paintable: true },
+      { id: "bg_r", x: 1464, y: 696, w: 312, h: 44, paintable: true },
+      { id: "bg_top_l", x: 192, y: 360, w: 264, h: 44, paintable: true },
+      { id: "bg_top_r", x: 1464, y: 360, w: 264, h: 44, paintable: true }
+    ],
+    gimmicks: [
+      { id: "tilt_c", kind: "TILT_PLATFORM", x: 744, y: 696, w: 432, h: 36 },
+      { id: "brk_l", kind: "BREAK_BRIDGE", x: 480, y: 620, w: 216, h: 32 },
+      { id: "brk_r", kind: "BREAK_BRIDGE", x: 1224, y: 620, w: 216, h: 32 },
+      { id: "grav_g1", kind: "GRAVITY_GENERATOR", x: 840, y: 320, w: 240, h: 240, radius: 220, speed: -0.68 },
+      { id: "spr_c", kind: "SPRING_FLOOR", x: 888, y: 944, w: 144, h: 28, power: 1.5 },
+      { id: "dom", kind: "DOMINATION", x: 740, y: 520, w: 440, h: 176 }
+    ]
   }
 };
 var MAP_LIST = Object.values(MAPS);
+
+// src/shared/v11config.ts
+var PX_PER_METER = 40;
+var ROPE_CONFIG = {
+  maxRangePx: 12 * PX_PER_METER,
+  // 12m
+  minLenPx: 2 * PX_PER_METER,
+  // 2m
+  maxLenPx: 14 * PX_PER_METER,
+  // 14m
+  reelSpeedPx: 4 * PX_PER_METER,
+  // 4m/s
+  cooldownSec: 0.4,
+  swingPumpAccel: 620,
+  releaseJumpVy: -680,
+  ramSpeedThreshold: 440,
+  maxActiveRopes: 1
+};
+var SURF_CONFIG = {
+  minFlowSpeedPx: 2 * PX_PER_METER,
+  // 2m/s
+  maxSurfSpeedPx: 12 * PX_PER_METER,
+  // 12m/s
+  baseMoveSpeedPx: 6 * PX_PER_METER,
+  // 6m/s
+  airLaunchMult: 1.1,
+  accelLimit: 920,
+  inkDrainPerSec: 6.5
+};
+var RAGDOLL_GRAB_CONFIG = {
+  maxRangePx: 1.5 * PX_PER_METER + 35,
+  // ~1.5m reach (+ body radius)
+  cooldownSec: 5,
+  maxHoldSec: 1.5,
+  holdMoveMult: 0.68,
+  throwSpeedPx: 1080,
+  slamSpeedPx: 1180,
+  throwRecoverySec: 0.24,
+  regrabImmunitySec: 4.5
+};
+var MIX_CONFIG = {
+  minAmountThreshold: 0.38,
+  reactionCooldownSec: 2.2,
+  maxReactionsPerTick: 3,
+  inkConsumeAmount: 0.26
+};
+var INK_REACTIONS = [
+  {
+    id: "SUPER_SLIDE" /* SUPER_SLIDE */,
+    name: "SUPER SLIDE",
+    nameJa: "\u30B9\u30FC\u30D1\u30FC\u30B9\u30E9\u30A4\u30C9",
+    pair: [1 /* SLIP */, 2 /* BOUNCE */],
+    color: "#38BDF8",
+    radius: 110,
+    durationSec: 2.4,
+    effect: "\u8D85\u9AD8\u901F\u6ED1\u8D70\uFF0B\u5F37\u53CD\u767A\u3067\u30D4\u30F3\u30DC\u30FC\u30EB\u52A0\u901F\u3092\u751F\u307F\u51FA\u3059\u3002"
+  },
+  {
+    id: "MAGNETIC_FIELD" /* MAGNETIC_FIELD */,
+    name: "MAGNETIC FIELD",
+    nameJa: "\u30DE\u30B0\u30CD\u30C6\u30A3\u30C3\u30AF\u30D5\u30A3\u30FC\u30EB\u30C9",
+    pair: [4 /* GRAVITY */, 8 /* MAGNET */],
+    color: "#818CF8",
+    radius: 190,
+    durationSec: 3,
+    effect: "\u5468\u8FBA\u306E\u30D7\u30EC\u30A4\u30E4\u30FC\u3068\u5F3E\u3092\u5F15\u304D\u5BC4\u305B\u3001\u6D6E\u904A\u62D8\u675F\u3059\u308B\u3002"
+  },
+  {
+    id: "FRAGMENT_BURST" /* FRAGMENT_BURST */,
+    name: "FRAGMENT BURST",
+    nameJa: "\u30D5\u30E9\u30B0\u30E1\u30F3\u30C8\u30D0\u30FC\u30B9\u30C8",
+    pair: [9 /* HARDEN */, 7 /* EXPLODE */],
+    color: "#FB7185",
+    radius: 155,
+    durationSec: 0.5,
+    effect: "\u786C\u5316\u30A4\u30F3\u30AF\u304C\u7834\u7247\u3068\u306A\u3063\u3066\u70B8\u88C2\u3057\u3001\u5468\u56F2\u3078\u30C0\u30E1\u30FC\u30B8\u98DB\u6563\u3002"
+  },
+  {
+    id: "BUBBLE_STORM" /* BUBBLE_STORM */,
+    name: "BUBBLE STORM",
+    nameJa: "\u30D0\u30D6\u30EB\u30B9\u30C8\u30FC\u30E0",
+    pair: [10 /* FOAM */, 11 /* WIND */],
+    color: "#67E8F9",
+    radius: 185,
+    durationSec: 1.8,
+    effect: "\u5927\u91CF\u306E\u6CE1\u30A4\u30F3\u30AF\u304C\u98A8\u5727\u306B\u4E57\u3063\u3066\u5E83\u7BC4\u56F2\u3092\u5857\u308A\u66FF\u3048\u308B\u3002"
+  },
+  {
+    id: "FROZEN_TRACK" /* FROZEN_TRACK */,
+    name: "FROZEN TRACK",
+    nameJa: "\u30D5\u30ED\u30FC\u30BA\u30F3\u30C8\u30E9\u30C3\u30AF",
+    pair: [12 /* FREEZE */, 1 /* SLIP */],
+    color: "#BAE6FD",
+    radius: 145,
+    durationSec: 3.5,
+    effect: "\u6469\u64E6\u307B\u307C\u30BC\u30ED\u306E\u6C37\u7D50\u5E8A\u3092\u751F\u6210\u3057\u3001\u5F37\u5236\u6ED1\u8D70\u3055\u305B\u308B\u3002"
+  },
+  {
+    id: "INK_PRISON" /* INK_PRISON */,
+    name: "INK PRISON",
+    nameJa: "\u30A4\u30F3\u30AF\u30D7\u30EA\u30BA\u30F3",
+    pair: [5 /* STICKY */, 9 /* HARDEN */],
+    color: "#F59E0B",
+    radius: 130,
+    durationSec: 2.2,
+    effect: "\u6575\u306E\u79FB\u52D5\u30FB\u30B8\u30E3\u30F3\u30D7\u3092\u4E00\u6642\u7684\u306B\u7E1B\u308B\u5F37\u7C98\u7740\u62D8\u675F\u9818\u57DF\u3002"
+  },
+  {
+    id: "BLAST_BOUNCE" /* BLAST_BOUNCE */,
+    name: "BLAST BOUNCE",
+    nameJa: "\u30D6\u30E9\u30B9\u30C8\u30D0\u30A6\u30F3\u30B9",
+    pair: [2 /* BOUNCE */, 7 /* EXPLODE */],
+    color: "#C084FC",
+    radius: 170,
+    durationSec: 0.6,
+    effect: "\u5F37\u53CD\u767A\u885D\u6483\u6CE2\u3092\u653E\u3061\u3001\u5468\u56F2\u306E\u6575\u3092\u9AD8\u304F\u5439\u304D\u98DB\u3070\u3059\u3002"
+  },
+  {
+    id: "GRAVITY_TORNADO" /* GRAVITY_TORNADO */,
+    name: "GRAVITY TORNADO",
+    nameJa: "\u30B0\u30E9\u30D3\u30C6\u30A3\u30C8\u30EB\u30CD\u30FC\u30C9",
+    pair: [4 /* GRAVITY */, 11 /* WIND */],
+    color: "#2DD4BF",
+    radius: 205,
+    durationSec: 3.2,
+    effect: "\u5C40\u6240\u7684\u306A\u6E26\u5DFB\u304D\u529B\u5834\u3067\u6575\u3068\u7C92\u5B50\u3092\u5DFB\u304D\u4E0A\u3052\u7D9A\u3051\u308B\u3002"
+  }
+];
+function matchInkReaction(a, b) {
+  if (a === b) return null;
+  for (const r of INK_REACTIONS) {
+    if (r.pair[0] === a && r.pair[1] === b || r.pair[0] === b && r.pair[1] === a) {
+      return r;
+    }
+  }
+  return null;
+}
+var SPECIAL_COMBOS = [
+  { id: "PINBALL_MASTER" /* PINBALL_MASTER */, name: "PINBALL MASTER", nameJa: "\u30D4\u30F3\u30DC\u30FC\u30EB\u30DE\u30B9\u30BF\u30FC", bonusScore: 220, inkBurst: 18, condition: "\u5439\u304D\u98DB\u3093\u3060\u6575\u304C\u58C1\u306B3\u56DE\u53CD\u5C04" },
+  { id: "METEOR_CRASH" /* METEOR_CRASH */, name: "METEOR CRASH", nameJa: "\u30E1\u30C6\u30AA\u30AF\u30E9\u30C3\u30B7\u30E5", bonusScore: 200, inkBurst: 20, condition: "\u9AD8\u6240\u304B\u3089\u6575\u3092\u53E9\u304D\u843D\u3068\u3057\u5E8A\u3078\u6FC0\u7A81" },
+  { id: "SWING_BREAKER" /* SWING_BREAKER */, name: "SWING BREAKER", nameJa: "\u30B9\u30A4\u30F3\u30B0\u30D6\u30EC\u30A4\u30AB\u30FC", bonusScore: 240, inkBurst: 22, condition: "\u30ED\u30FC\u30D7\u632F\u308A\u5B50\u4E2D\u306E\u9AD8\u901F\u4F53\u5F53\u305F\u308A\uFF0F\u653B\u6483" },
+  { id: "COLOR_MIXER" /* COLOR_MIXER */, name: "COLOR MIXER", nameJa: "\u30AB\u30E9\u30FC\u30DF\u30AD\u30B5\u30FC", bonusScore: 210, inkBurst: 24, condition: "\u9023\u7D9A\u653B\u6483\u4E2D\u306B3\u7A2E\u985E\u4EE5\u4E0A\u306E\u30A4\u30F3\u30AF\u304C\u95A2\u4E0E" },
+  { id: "DOUBLE_COLLISION" /* DOUBLE_COLLISION */, name: "DOUBLE COLLISION", nameJa: "\u30C0\u30D6\u30EB\u30B3\u30EA\u30B8\u30E7\u30F3", bonusScore: 250, inkBurst: 24, condition: "\u5439\u304D\u98DB\u3093\u3060\u6575\u3092\u5225\u306E\u6575\u3078\u885D\u7A81\u3055\u305B\u308B" },
+  { id: "SURF_IMPACT" /* SURF_IMPACT */, name: "SURF IMPACT", nameJa: "\u30B5\u30FC\u30D5\u30A4\u30F3\u30D1\u30AF\u30C8", bonusScore: 190, inkBurst: 18, condition: "\u30A4\u30F3\u30AF\u30B5\u30FC\u30D5\u30A3\u30F3\u9AD8\u901F\u6ED1\u8D70\u4E2D\u306B\u547D\u4E2D" },
+  { id: "GRAVITY_SLAM" /* GRAVITY_SLAM */, name: "GRAVITY SLAM", nameJa: "\u30B0\u30E9\u30D3\u30C6\u30A3\u30B9\u30E9\u30E0", bonusScore: 230, inkBurst: 22, condition: "\u91CD\u529B\u5909\u5316\u30BE\u30FC\u30F3\u304B\u3089\u5E8A\u3078\u53E9\u304D\u3064\u3051" },
+  { id: "RAGDOLL_THROW" /* RAGDOLL_THROW */, name: "RAGDOLL THROW", nameJa: "\u30E9\u30B0\u30C9\u30FC\u30EB\u30B9\u30ED\u30FC", bonusScore: 220, inkBurst: 20, condition: "\u63B4\u3093\u3060\u6575\u3092\u58C1\u30FB\u5E8A\u3078\u5F37\u6295\u64F2" },
+  { id: "CHAIN_REACTION" /* CHAIN_REACTION */, name: "CHAIN REACTION", nameJa: "\u30C1\u30A7\u30FC\u30F3\u30EA\u30A2\u30AF\u30B7\u30E7\u30F3", bonusScore: 260, inkBurst: 26, condition: "\u30A4\u30F3\u30AF\u6DF7\u5408\u53CD\u5FDC\u3092\u9023\u7D9A\u767A\u52D5" },
+  { id: "INK_TORNADO" /* INK_TORNADO */, name: "INK TORNADO", nameJa: "\u30A4\u30F3\u30AF\u30C8\u30EB\u30CD\u30FC\u30C9", bonusScore: 240, inkBurst: 24, condition: "\u98A8\u5727\uFF0F\u30C8\u30EB\u30CD\u30FC\u30C9\u5834\u3068\u6D41\u4F53\u653B\u6483\u306E\u9023\u7D9A\u547D\u4E2D" }
+];
 
 // src/shared/physics.ts
 var GRAVITY = 1780;
@@ -857,6 +1517,9 @@ function createPlayerSim(id, slot, name, team, weapon, inkType, isBot, difficult
     lastHitTime: 0,
     takenComboCount: 0,
     takenComboTimer: 0,
+    takenComboDamage: 0,
+    takenStunTime: 0,
+    bulletImmunityTimer: 0,
     kos: 0,
     deaths: 0,
     damageDealt: 0,
@@ -866,7 +1529,35 @@ function createPlayerSim(id, slot, name, team, weapon, inkType, isBot, difficult
     respawnTimer: 0,
     lastProcessedSeq: 0,
     inputBuffer: 0,
-    inputBufferTimer: 0
+    inputBufferTimer: 0,
+    // v1.1 Ink Rope & Pendulum
+    ropeActive: false,
+    ropeAnchorX: 0,
+    ropeAnchorY: 0,
+    ropeAnchorPlatIdx: -1,
+    ropeAnchorTargetId: null,
+    ropeLen: 0,
+    ropeCooldown: 0,
+    ropeTaut: false,
+    // v1.1 Ink Surfing
+    surfing: false,
+    surfWaveImpulse: 0,
+    // v1.1 Ragdoll Grab & Throw
+    grabCooldown: 0,
+    grabHoldTimer: 0,
+    regrabImmunityTimer: 0,
+    grabbedById: null,
+    thrownByAttackerId: null,
+    thrownTimer: 0,
+    // v1.1 Special Physics Combo tracking
+    wallBounceComboCount: 0,
+    inkTypesHitMask: 0,
+    reactionChainCount: 0,
+    lastReactionTime: -10,
+    peakFallVy: 0,
+    inGravityZone: false,
+    specialComboLabel: "",
+    specialComboTimer: 0
   };
 }
 var PaintPhysicsWorld = class {
@@ -901,10 +1592,19 @@ var PaintPhysicsWorld = class {
     this.blueDomPoints = 0;
     this.orangeKos = 0;
     this.blueKos = 0;
+    // v1.1 dynamic states
+    this.activeFields = [];
+    this.gimmickStates = [];
+    this.nextFieldId = 1;
+    this.nextEventId = 1;
+    this.reactionsThisTick = 0;
+    this.lastCellReactionTime = /* @__PURE__ */ new Map();
+    this.lastOwnerByCell = /* @__PURE__ */ new Map();
     this.prevButtons = /* @__PURE__ */ new Map();
     this.rngState = 133791;
     this.flowCursor = 0;
     this.lastExplodeTime = /* @__PURE__ */ new Map();
+    this.gimmickHitCooldown = /* @__PURE__ */ new Map();
     this.lastPhysicsMs = 0;
     this.mapId = mapId;
     this.map = MAPS[mapId];
@@ -941,6 +1641,13 @@ var PaintPhysicsWorld = class {
     this.dirtyCellsBuffer = [];
     this.prevButtons.clear();
     this.lastExplodeTime.clear();
+    this.lastCellReactionTime.clear();
+    this.lastOwnerByCell.clear();
+    this.gimmickHitCooldown.clear();
+    this.activeFields = [];
+    this.nextFieldId = 1;
+    this.nextEventId = 1;
+    this.reactionsThisTick = 0;
     this.paintedCellCount = 0;
     this.orangeCellCount = 0;
     this.blueCellCount = 0;
@@ -954,6 +1661,15 @@ var PaintPhysicsWorld = class {
       crumbleTimer: 0,
       respawnTimer: 0,
       solid: true
+    }));
+    this.gimmickStates = this.map.gimmicks.map((g) => ({
+      id: g.id,
+      angle: 0,
+      angVel: g.speed ?? (g.kind === "GEAR" ? 1.6 : g.kind === "WATERWHEEL" ? 0.9 : 0),
+      broken: false,
+      hp: 100,
+      respawnTimer: 0,
+      compression: 0
     }));
     this.buildPaintCells();
   }
@@ -1077,8 +1793,10 @@ var PaintPhysicsWorld = class {
       neutral: (total - this.orangeCellCount - this.blueCellCount) / total * 100
     };
   }
-  applyCellPaint(cell, team, inkType, amount, flowDir = 0) {
+  applyCellPaint(cell, team, inkType, amount, flowDir = 0, ownerId) {
     const prevOwner = cell.owner;
+    const prevInkType = cell.inkType;
+    const prevAmount = cell.amount;
     if (prevOwner === team) {
       cell.amount = Math.min(1, cell.amount + amount * 0.7);
       cell.wetness = Math.min(1, cell.wetness + 0.5);
@@ -1094,9 +1812,23 @@ var PaintPhysicsWorld = class {
       if (team === 1 /* ORANGE */) this.orangeCellCount++;
       else if (team === 2 /* BLUE */) this.blueCellCount++;
     }
+    if (ownerId) this.lastOwnerByCell.set(cell.id, ownerId);
     if (flowDir !== 0) cell.flowDir = Math.sign(flowDir);
     cell.updatedAt = this.time;
     this.dirtyCellIds.add(cell.id);
+    if (prevOwner !== 0 /* NEUTRAL */ && prevInkType !== inkType && prevAmount >= MIX_CONFIG.minAmountThreshold && amount >= MIX_CONFIG.minAmountThreshold * 0.75 && this.reactionsThisTick < MIX_CONFIG.maxReactionsPerTick) {
+      const reaction = matchInkReaction(prevInkType, inkType);
+      if (reaction) {
+        const lastRx = this.lastCellReactionTime.get(cell.id) ?? -100;
+        if (this.time - lastRx >= MIX_CONFIG.reactionCooldownSec) {
+          this.lastCellReactionTime.set(cell.id, this.time);
+          this.reactionsThisTick++;
+          cell.amount = Math.max(0.18, cell.amount - MIX_CONFIG.inkConsumeAmount);
+          const rxOwnerId = ownerId ?? this.lastOwnerByCell.get(cell.id) ?? "";
+          this.triggerMixReaction(reaction.id, cell.x + cell.w * 0.5, cell.y + cell.h * 0.5, team, rxOwnerId, prevInkType, inkType);
+        }
+      }
+    }
     if (inkType === 7 /* EXPLODE */ && cell.amount >= 0.96) {
       const last = this.lastExplodeTime.get(cell.id) ?? -10;
       if (this.time - last > 3.2) {
@@ -1106,7 +1838,7 @@ var PaintPhysicsWorld = class {
       }
     }
   }
-  paintRadius(x, y, radius, team, inkType, flowDir = 0) {
+  paintRadius(x, y, radius, team, inkType, flowDir = 0, ownerId) {
     if (team === 0 /* NEUTRAL */) return 0;
     let painted = 0;
     const rSq = radius * radius;
@@ -1131,7 +1863,7 @@ var PaintPhysicsWorld = class {
           if (dx * dx + dy * dy <= rSq) {
             const dist = Math.sqrt(dx * dx + dy * dy);
             const amt = Math.max(0.35, 1 - dist / Math.max(1, radius));
-            this.applyCellPaint(cell, team, inkType, amt, flowDir || (dx >= 0 ? 1 : -1));
+            this.applyCellPaint(cell, team, inkType, amt, flowDir || (dx >= 0 ? 1 : -1), ownerId);
             painted++;
           }
         }
@@ -1243,8 +1975,11 @@ var PaintPhysicsWorld = class {
         this.events.push({ type: "MATCH_END", x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 });
       }
     }
+    this.reactionsThisTick = 0;
     this.updatePlatforms(dt);
+    this.updateGimmicks(dt);
     this.updateInkFlow(dt);
+    this.updateActiveFields(dt);
     for (const p of this.players) {
       const input = inputsByPlayerId.get(p.id);
       this.stepPlayer(p, input, dt);
@@ -1356,9 +2091,493 @@ var PaintPhysicsWorld = class {
         g *= 0.42;
       } else if (z.kind === "GRAVITY_REVERSE" && x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) {
         g *= -0.58;
+      } else if (z.kind === "GRAVITY_GENERATOR") {
+        const gx = z.x + z.w * 0.5;
+        const gy = z.y + z.h * 0.5;
+        const r = z.radius ?? 220;
+        if (Math.hypot(x - gx, y - gy) <= r) {
+          const pulse = Math.sin(this.time * (z.speed ?? 1.2) + (z.phase ?? 0));
+          g *= pulse >= 0 ? 0.28 : -0.45;
+        }
       }
     }
     return g;
+  }
+  getGimmickState(id) {
+    return this.gimmickStates.find((s) => s.id === id);
+  }
+  isInGravityZone(x, y) {
+    for (const z of this.map.gimmicks) {
+      if ((z.kind === "GRAVITY_LOW" || z.kind === "GRAVITY_REVERSE") && x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h) {
+        return true;
+      }
+      if (z.kind === "GRAVITY_GENERATOR") {
+        const r = z.radius ?? 220;
+        if (Math.hypot(x - (z.x + z.w * 0.5), y - (z.y + z.h * 0.5)) <= r) return true;
+      }
+    }
+    return false;
+  }
+  raycastPlatforms(x0, y0, x1, y1) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const maxDist = Math.hypot(dx, dy);
+    if (maxDist < 1) return null;
+    const steps = Math.min(80, Math.max(12, Math.ceil(maxDist / 8)));
+    for (let s = 2; s <= steps; s++) {
+      const t = s / steps;
+      const sx = x0 + dx * t;
+      const sy = y0 + dy * t;
+      if (sx <= 44 || sx >= WORLD_WIDTH - 44 || sy <= 44 || sy >= WORLD_HEIGHT - 44) {
+        return {
+          x: Math.max(44, Math.min(WORLD_WIDTH - 44, sx)),
+          y: Math.max(44, Math.min(WORLD_HEIGHT - 44, sy)),
+          platIdx: -1,
+          dist: maxDist * t
+        };
+      }
+      for (let pi = 0; pi < this.platforms.length; pi++) {
+        const plat = this.platforms[pi];
+        if (!plat.solid || plat.def.oneWay) continue;
+        if (sx >= plat.x && sx <= plat.x + plat.def.w && sy >= plat.y && sy <= plat.y + plat.def.h) {
+          return { x: sx, y: sy, platIdx: pi, dist: maxDist * t };
+        }
+      }
+    }
+    return null;
+  }
+  tryToggleRope(p) {
+    if (p.ropeActive) {
+      p.ropeActive = false;
+      p.ropeTaut = false;
+      p.ropeAnchorTargetId = null;
+      p.ropeAnchorPlatIdx = -1;
+      p.ropeCooldown = ROPE_CONFIG.cooldownSec;
+      this.events.push({ type: "ROPE_DETACH", id: this.nextEventId++, x: p.x + p.w * 0.5, y: p.y + p.h * 0.5, playerId: p.id, team: p.team });
+      return;
+    }
+    if (p.ropeCooldown > 0) return;
+    const cx = p.x + p.w * 0.5;
+    const cy = p.y + p.h * 0.42;
+    const tx = cx + Math.cos(p.aimAngle) * ROPE_CONFIG.maxRangePx;
+    const ty = cy + Math.sin(p.aimAngle) * ROPE_CONFIG.maxRangePx;
+    let bestHit = null;
+    for (const tgt of this.players) {
+      if (tgt.id === p.id || tgt.state !== 2 /* RAGDOLL */) continue;
+      const tcx = tgt.x + tgt.w * 0.5;
+      const tcy = tgt.y + tgt.h * 0.5;
+      const d = Math.hypot(tcx - cx, tcy - cy);
+      if (d > ROPE_CONFIG.maxRangePx || d < 40) continue;
+      const ang = Math.atan2(tcy - cy, tcx - cx);
+      const diff = Math.abs(Math.atan2(Math.sin(ang - p.aimAngle), Math.cos(ang - p.aimAngle)));
+      if (diff < 0.28 && (!bestHit || d < bestHit.dist)) {
+        bestHit = { x: tcx, y: tcy, platIdx: -1, targetId: tgt.id, dist: d };
+      }
+    }
+    const wallHit = this.raycastPlatforms(cx, cy, tx, ty);
+    if (wallHit && (!bestHit || wallHit.dist < bestHit.dist)) {
+      bestHit = { x: wallHit.x, y: wallHit.y, platIdx: wallHit.platIdx, targetId: null, dist: wallHit.dist };
+    }
+    if (bestHit) {
+      p.ropeActive = true;
+      p.ropeAnchorX = bestHit.x;
+      p.ropeAnchorY = bestHit.y;
+      p.ropeAnchorPlatIdx = bestHit.platIdx;
+      p.ropeAnchorTargetId = bestHit.targetId;
+      p.ropeLen = Math.max(ROPE_CONFIG.minLenPx, Math.min(ROPE_CONFIG.maxLenPx, bestHit.dist));
+      p.ropeTaut = false;
+      p.ropeCooldown = ROPE_CONFIG.cooldownSec;
+      this.events.push({
+        type: "ROPE_ATTACH",
+        id: this.nextEventId++,
+        x: bestHit.x,
+        y: bestHit.y,
+        playerId: p.id,
+        team: p.team,
+        inkType: p.inkType
+      });
+    }
+  }
+  triggerMixReaction(kind, x, y, team, ownerId, inkA, inkB) {
+    const colors = {
+      ["SUPER_SLIDE" /* SUPER_SLIDE */]: { color: "#38BDF8", radius: 115, dur: 2.4, label: "SUPER SLIDE" },
+      ["MAGNETIC_FIELD" /* MAGNETIC_FIELD */]: { color: "#818CF8", radius: 195, dur: 3, label: "MAGNETIC FIELD" },
+      ["FRAGMENT_BURST" /* FRAGMENT_BURST */]: { color: "#FB7185", radius: 160, dur: 0.45, label: "FRAGMENT BURST" },
+      ["BUBBLE_STORM" /* BUBBLE_STORM */]: { color: "#67E8F9", radius: 190, dur: 1.8, label: "BUBBLE STORM" },
+      ["FROZEN_TRACK" /* FROZEN_TRACK */]: { color: "#BAE6FD", radius: 150, dur: 3.4, label: "FROZEN TRACK" },
+      ["INK_PRISON" /* INK_PRISON */]: { color: "#F59E0B", radius: 135, dur: 2.2, label: "INK PRISON" },
+      ["BLAST_BOUNCE" /* BLAST_BOUNCE */]: { color: "#C084FC", radius: 175, dur: 0.55, label: "BLAST BOUNCE" },
+      ["GRAVITY_TORNADO" /* GRAVITY_TORNADO */]: { color: "#2DD4BF", radius: 210, dur: 3.2, label: "GRAVITY TORNADO" }
+    };
+    const cfg = colors[kind];
+    if (this.activeFields.length < 18) {
+      this.activeFields.push({
+        id: this.nextFieldId++,
+        kind,
+        ownerId,
+        team,
+        x,
+        y,
+        radius: cfg.radius,
+        life: cfg.dur,
+        maxLife: cfg.dur,
+        color: cfg.color
+      });
+    }
+    if (kind === "FRAGMENT_BURST" /* FRAGMENT_BURST */) {
+      this.triggerInkExplosion(x, y, team, cfg.radius, 760, 14, ownerId || void 0);
+    } else if (kind === "BLAST_BOUNCE" /* BLAST_BOUNCE */) {
+      const attacker = ownerId ? this.players.find((pl) => pl.id === ownerId) ?? null : null;
+      for (const tgt of this.players) {
+        if (tgt.state === 4 /* KO */) continue;
+        const dist = Math.hypot(tgt.x + tgt.w * 0.5 - x, tgt.y + tgt.h * 0.5 - y);
+        if (dist < cfg.radius) {
+          const ang = Math.atan2(tgt.y + tgt.h * 0.5 - y - 40, tgt.x + tgt.w * 0.5 - x);
+          if (attacker && tgt.team !== attacker.team) {
+            this.applyHit(attacker, tgt, 10, 980, ang, 7 /* SPECIAL */, true, CT_HEAVY);
+          } else {
+            tgt.vx += Math.cos(ang) * 620;
+            tgt.vy = Math.min(tgt.vy, -760);
+          }
+        }
+      }
+    } else if (kind === "BUBBLE_STORM" /* BUBBLE_STORM */) {
+      const prevRx = this.reactionsThisTick;
+      this.reactionsThisTick = MIX_CONFIG.maxReactionsPerTick;
+      this.paintRadius(x, y, 125, team, 10 /* FOAM */, 0, ownerId);
+      this.reactionsThisTick = prevRx;
+    }
+    const owner = ownerId ? this.players.find((pl) => pl.id === ownerId) : void 0;
+    if (owner) {
+      if (this.time - owner.lastReactionTime < 3.6) {
+        owner.reactionChainCount++;
+        if (owner.reactionChainCount >= 2) {
+          this.awardSpecialCombo(owner, "CHAIN_REACTION" /* CHAIN_REACTION */, x, y);
+        }
+      } else {
+        owner.reactionChainCount = 1;
+      }
+      owner.lastReactionTime = this.time;
+      owner.inkTypesHitMask |= 1 << inkA | 1 << inkB;
+      if (this.countBits(owner.inkTypesHitMask) >= 3) {
+        this.awardSpecialCombo(owner, "COLOR_MIXER" /* COLOR_MIXER */, x, y);
+        owner.inkTypesHitMask = 0;
+      }
+    }
+    this.events.push({
+      type: "MIX_REACTION",
+      id: this.nextEventId++,
+      x,
+      y,
+      team,
+      inkType: inkB,
+      amount: cfg.radius,
+      text: cfg.label,
+      color: cfg.color,
+      playerId: ownerId || void 0
+    });
+  }
+  updateActiveFields(dt) {
+    for (let i = this.activeFields.length - 1; i >= 0; i--) {
+      const f = this.activeFields[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.activeFields.splice(i, 1);
+        continue;
+      }
+      for (const p of this.players) {
+        if (p.state === 4 /* KO */) continue;
+        const pcx = p.x + p.w * 0.5;
+        const pcy = p.y + p.h * 0.5;
+        const dx = f.x - pcx;
+        const dy = f.y - pcy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > f.radius || dist < 1) continue;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const isEnemy = f.team !== 0 /* NEUTRAL */ && p.team !== f.team;
+        if (f.kind === "MAGNETIC_FIELD" /* MAGNETIC_FIELD */ || f.kind === "GRAVITY_LOCK") {
+          const pull = (isEnemy ? 840 : 280) * (1 - dist / f.radius * 0.45);
+          p.vx += nx * pull * dt;
+          p.vy += ny * pull * dt;
+          if (p.state === 2 /* RAGDOLL */) {
+            const t = p.ragdollNodes[RN_TORSO];
+            t.x += nx * pull * dt * dt * 2.2;
+            t.y += ny * pull * dt * dt * 2.2;
+          }
+        } else if (f.kind === "GRAVITY_TORNADO" /* GRAVITY_TORNADO */) {
+          const swirlX = -ny;
+          const swirlY = nx;
+          const strength = isEnemy ? 1050 : 520;
+          p.vx += (nx * 460 + swirlX * strength) * dt;
+          p.vy += (ny * 180 - 920 + swirlY * 240) * dt;
+          p.grounded = false;
+          if (isEnemy && this.time - (p.lastHitTime ?? 0) < 3) {
+            const owner = this.players.find((pl) => pl.id === f.ownerId);
+            if (owner && owner.id !== p.id && Math.hypot(p.vx, p.vy) > 420) {
+              this.awardSpecialCombo(owner, "INK_TORNADO" /* INK_TORNADO */, pcx, pcy);
+            }
+          }
+        } else if (f.kind === "INK_PRISON" /* INK_PRISON */ && isEnemy && p.invulnTimer <= 0) {
+          p.vx *= Math.exp(-9.5 * dt);
+          p.vy = Math.max(-180, p.vy);
+        } else if (f.kind === "SUPER_SLIDE" /* SUPER_SLIDE */) {
+          p.vx += Math.sign(p.vx || p.facing) * 320 * dt;
+        } else if (f.kind === "VACUUM" && isEnemy) {
+          p.vx += nx * 980 * dt;
+          p.vy += ny * 720 * dt;
+        }
+      }
+      if (f.kind === "MAGNETIC_FIELD" /* MAGNETIC_FIELD */ || f.kind === "GRAVITY_TORNADO" /* GRAVITY_TORNADO */) {
+        for (const proj of this.projectiles) {
+          const dx = f.x - proj.x;
+          const dy = f.y - proj.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < f.radius && dist > 8) {
+            proj.vx += dx / dist * 620 * dt;
+            proj.vy += dy / dist * 620 * dt;
+          }
+        }
+      }
+    }
+  }
+  updateGimmicks(dt) {
+    for (let gi = 0; gi < this.map.gimmicks.length; gi++) {
+      const g = this.map.gimmicks[gi];
+      const st = this.gimmickStates[gi];
+      if (!st) continue;
+      if (g.kind === "GEAR") {
+        st.angle += (g.speed ?? 1.7) * dt;
+      } else if (g.kind === "WATERWHEEL") {
+        const gcx = g.x + g.w * 0.5;
+        const gcy = g.y + g.h * 0.5;
+        const r = g.radius ?? 90;
+        let flowBoost = 0;
+        for (let ci = 0; ci < this.cells.length; ci += 6) {
+          const c = this.cells[ci];
+          if (c.owner === 0 /* NEUTRAL */ || c.wetness < 0.25) continue;
+          if (Math.abs(c.x - gcx) < r + 90 && Math.abs(c.y - gcy) < r + 90) {
+            flowBoost += c.wetness * 0.22;
+          }
+        }
+        st.angVel = Math.min(4.8, (g.speed ?? 0.9) + flowBoost);
+        st.angle += st.angVel * dt;
+      } else if (g.kind === "PENDULUM_HAMMER") {
+        const speed = g.speed ?? 1.9;
+        const amp = g.amp ?? 1.05;
+        st.angle = Math.sin(this.time * speed + (g.phase ?? 0)) * amp;
+        st.angVel = Math.cos(this.time * speed + (g.phase ?? 0)) * amp * speed;
+      } else if (g.kind === "BREAK_BRIDGE") {
+        if (st.broken) {
+          st.respawnTimer -= dt;
+          if (st.respawnTimer <= 0) {
+            st.broken = false;
+            st.hp = 100;
+            st.respawnTimer = 0;
+          }
+        }
+      } else if (g.kind === "TILT_PLATFORM") {
+        const gcx = g.x + g.w * 0.5;
+        let torque = 0;
+        for (const p of this.players) {
+          if (p.state === 4 /* KO */) continue;
+          const pcx = p.x + p.w * 0.5;
+          const pbot = p.y + p.h;
+          if (pcx >= g.x && pcx <= g.x + g.w && Math.abs(pbot - g.y) < 36) {
+            torque += (pcx - gcx) / Math.max(1, g.w * 0.5) * 2.2;
+          }
+        }
+        torque -= st.angle * 3.8;
+        st.angVel = (st.angVel + torque * dt) * Math.exp(-3.2 * dt);
+        st.angle = Math.max(-0.42, Math.min(0.42, st.angle + st.angVel * dt));
+      } else if (g.kind === "SPRING_FLOOR") {
+        st.compression = Math.max(0, st.compression - dt * 4.5);
+      } else if (g.kind === "FAN") {
+        st.angle += (g.speed ?? 9.5) * dt;
+      } else if (g.kind === "GRAVITY_GENERATOR") {
+        st.angle += (g.speed ?? 1.4) * dt;
+      }
+    }
+  }
+  applyGimmickCollisionsNormal(p, dt) {
+    const pcx = p.x + p.w * 0.5;
+    const pcy = p.y + p.h * 0.5;
+    for (let gi = 0; gi < this.map.gimmicks.length; gi++) {
+      const g = this.map.gimmicks[gi];
+      const st = this.gimmickStates[gi];
+      if (!st) continue;
+      if (g.kind === "CONVEYOR" && p.grounded && pcx >= g.x && pcx <= g.x + g.w && Math.abs(p.y + p.h - g.y - 20) < 34) {
+        p.x += (g.vx ?? 0) * dt;
+      } else if (g.kind === "JUMP_PAD" && this.aabbOverlap(p.x, p.y, p.w, p.h, g.x, g.y, g.w, g.h)) {
+        p.vy = g.vy ?? -1e3;
+        p.grounded = false;
+        p.jumpsLeft = 1;
+        this.events.push({ type: "BOUNCE", x: g.x + g.w / 2, y: g.y, power: 900 });
+      } else if (g.kind === "BUMPER") {
+        const bx = g.x + g.w * 0.5;
+        const by = g.y + g.h * 0.5;
+        const br = g.radius ?? 34;
+        const dx = pcx - bx;
+        const dy = pcy - by;
+        const dist = Math.hypot(dx, dy);
+        if (dist < br + 28 && dist > 0.1) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          p.vx = nx * 840;
+          p.vy = ny * 780;
+          p.x += nx * (br + 30 - dist);
+          p.y += ny * (br + 30 - dist);
+          this.events.push({ type: "BOUNCE", x: bx, y: by, power: 820 });
+        }
+      } else if (g.kind === "GEAR" || g.kind === "WATERWHEEL") {
+        const cx = g.x + g.w * 0.5;
+        const cy = g.y + g.h * 0.5;
+        const r = g.radius ?? 76;
+        const dx = pcx - cx;
+        const dy = pcy - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < r + 26 && dist > 1) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const spinDir = g.kind === "GEAR" ? Math.sign(g.speed ?? 1) : 1;
+          const tx = -ny * spinDir;
+          const ty = nx * spinDir;
+          const push = g.kind === "GEAR" ? 560 : 420 * Math.max(0.8, st.angVel);
+          p.x += nx * (r + 27 - dist) * 0.65;
+          p.y += ny * (r + 27 - dist) * 0.65;
+          p.vx = p.vx * 0.45 + tx * push + nx * 160;
+          p.vy = Math.min(p.vy, ty * push - 200);
+          if (ny < -0.5) {
+            p.grounded = true;
+            p.jumpsLeft = 2;
+          }
+        }
+      } else if (g.kind === "PENDULUM_HAMMER") {
+        const px = g.x + g.w * 0.5;
+        const py = g.y;
+        const len = g.length ?? 220;
+        const bx = px + Math.sin(st.angle) * len;
+        const by = py + Math.cos(st.angle) * len;
+        const hr = g.radius ?? 40;
+        const dist = Math.hypot(pcx - bx, pcy - by);
+        if (dist < hr + 24 && Math.abs(st.angVel) > 0.65 && p.invulnTimer <= 0) {
+          const key = `${g.id}:${p.id}`;
+          const last = this.gimmickHitCooldown.get(key) ?? -10;
+          if (this.time - last > 0.8) {
+            this.gimmickHitCooldown.set(key, this.time);
+            const swingDir = Math.sign(st.angVel) || 1;
+            const ivx = swingDir * (740 + Math.abs(st.angVel) * 180);
+            const ivy = -480;
+            p.hp = Math.max(1, p.hp - 12);
+            this.enterRagdoll(p, ivx, ivy, 0.95);
+            this.events.push({ type: "HIT", x: bx, y: by, amount: 12, text: "HAMMER!", team: p.team });
+          }
+        }
+      } else if (g.kind === "BREAK_BRIDGE" && !st.broken) {
+        if (this.aabbOverlap(p.x, p.y, p.w, p.h, g.x, g.y, g.w, g.h) && p.vy >= 0 && p.y + p.h - p.vy * dt <= g.y + 18) {
+          const impactDmg = Math.max(12, Math.abs(p.vy) * 0.065);
+          st.hp -= impactDmg * (p.vy > 480 ? 1.8 : 0.38);
+          p.y = g.y - p.h;
+          p.vy = 0;
+          p.grounded = true;
+          p.jumpsLeft = 2;
+          if (st.hp <= 0) {
+            st.broken = true;
+            st.respawnTimer = 5;
+            this.events.push({ type: "GIMMICK_BREAK", id: this.nextEventId++, x: g.x + g.w * 0.5, y: g.y, text: "BRIDGE BREAK" });
+          }
+        }
+      } else if (g.kind === "TILT_PLATFORM") {
+        const cx = g.x + g.w * 0.5;
+        const cy = g.y + g.h * 0.5;
+        const dx = pcx - cx;
+        if (Math.abs(dx) <= g.w * 0.52 && p.vy >= 0) {
+          const surfY = cy + Math.tan(st.angle) * dx - g.h * 0.5;
+          if (p.y + p.h >= surfY - 4 && p.y + p.h <= surfY + 26) {
+            p.y = surfY - p.h;
+            p.vy = 0;
+            p.grounded = true;
+            p.jumpsLeft = 2;
+            p.vx += Math.sin(st.angle) * 520 * dt;
+          }
+        }
+      } else if (g.kind === "SPRING_FLOOR") {
+        if (this.aabbOverlap(p.x, p.y, p.w, p.h, g.x, g.y, g.w, g.h) && p.vy >= -40) {
+          const launch = Math.max(880, Math.min(1380, Math.abs(p.vy) * 1.45 + 680));
+          p.vy = -launch;
+          p.grounded = false;
+          p.jumpsLeft = 2;
+          st.compression = 1;
+          this.events.push({ type: "BOUNCE", x: g.x + g.w * 0.5, y: g.y, power: launch });
+        }
+      } else if (g.kind === "FAN") {
+        if (pcx >= g.x && pcx <= g.x + g.w && pcy >= g.y && pcy <= g.y + g.h) {
+          p.vx += (g.vx ?? 0) * dt * 2.2;
+          p.vy += (g.vy ?? -680) * dt * 2.2;
+          if ((g.vy ?? 0) < -200) p.grounded = false;
+        }
+      }
+    }
+  }
+  countBits(mask) {
+    let n = mask;
+    let c = 0;
+    while (n) {
+      c += n & 1;
+      n >>= 1;
+    }
+    return c;
+  }
+  awardSpecialCombo(attacker, comboId, x, y) {
+    const def = SPECIAL_COMBOS.find((s) => s.id === comboId);
+    if (!def) return;
+    if (attacker.specialComboLabel === def.name && attacker.specialComboTimer > 0.7) return;
+    attacker.comboScore += def.bonusScore;
+    attacker.ink = Math.min(attacker.maxInk, attacker.ink + def.inkBurst);
+    attacker.specialComboLabel = def.name;
+    attacker.specialComboTimer = 1.9;
+    this.events.push({
+      type: "SPECIAL_COMBO",
+      id: this.nextEventId++,
+      x,
+      y,
+      team: attacker.team,
+      playerId: attacker.id,
+      text: def.name,
+      amount: def.bonusScore,
+      color: "#FACC15"
+    });
+  }
+  releaseGrabbedRagdoll(holder, throwAngle, isSlam) {
+    const target = this.players.find((pl) => pl.id === holder.grabTargetId);
+    holder.grabTargetId = null;
+    holder.grabHoldTimer = 0;
+    holder.grabCooldown = RAGDOLL_GRAB_CONFIG.cooldownSec;
+    holder.attackTimer = RAGDOLL_GRAB_CONFIG.throwRecoverySec;
+    if (!target || target.state === 4 /* KO */) return;
+    target.grabbedById = null;
+    target.regrabImmunityTimer = RAGDOLL_GRAB_CONFIG.regrabImmunitySec;
+    target.thrownByAttackerId = holder.id;
+    target.thrownTimer = 2.1;
+    const speed = isSlam ? RAGDOLL_GRAB_CONFIG.slamSpeedPx : RAGDOLL_GRAB_CONFIG.throwSpeedPx;
+    const ang = isSlam ? Math.PI * 0.5 - holder.facing * 0.16 : throwAngle;
+    const tvx = Math.cos(ang) * speed;
+    const tvy = Math.sin(ang) * speed - (isSlam ? 0 : 120);
+    const wasInvuln = target.invulnTimer > 0;
+    this.applyHit(holder, target, isSlam ? 18 : 14, speed, ang, 9 /* THROW */, true, CT_GRAB | (isSlam ? CT_DOWN : CT_HEAVY));
+    if (wasInvuln) {
+      target.vx = tvx;
+      target.vy = tvy;
+      for (const n of target.ragdollNodes) {
+        n.px = n.x - tvx * FIXED_DT;
+        n.py = n.y - tvy * FIXED_DT;
+      }
+      target.state = 2 /* RAGDOLL */;
+      target.stateTimer = Math.max(target.stateTimer, isSlam ? 0.9 : 0.75);
+    }
+    if (isSlam) {
+      this.events.push({ type: "HIT", x: target.x + target.w * 0.5, y: target.y + target.h * 0.5, amount: 0, text: "SLAM!", team: holder.team });
+    }
   }
   stepPlayer(p, input, dt) {
     p.shootCooldown = Math.max(0, p.shootCooldown - dt);
@@ -1372,6 +2591,19 @@ var PaintPhysicsWorld = class {
     p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     p.attackTimer = Math.max(0, p.attackTimer - dt);
     p.attackComboReset = Math.max(0, p.attackComboReset - dt);
+    p.ropeCooldown = Math.max(0, p.ropeCooldown - dt);
+    p.grabCooldown = Math.max(0, p.grabCooldown - dt);
+    p.regrabImmunityTimer = Math.max(0, p.regrabImmunityTimer - dt);
+    p.thrownTimer = Math.max(0, p.thrownTimer - dt);
+    if (p.thrownTimer <= 0) p.thrownByAttackerId = null;
+    p.surfWaveImpulse = Math.max(0, p.surfWaveImpulse - dt * 2.2);
+    p.specialComboTimer = Math.max(0, p.specialComboTimer - dt);
+    if (p.specialComboTimer <= 0) p.specialComboLabel = "";
+    if (p.inGravityZone !== this.isInGravityZone(p.x + p.w * 0.5, p.y + p.h * 0.5)) {
+      p.inGravityZone = this.isInGravityZone(p.x + p.w * 0.5, p.y + p.h * 0.5);
+    }
+    if (!p.grounded && p.vy > p.peakFallVy) p.peakFallVy = p.vy;
+    else if (p.grounded) p.peakFallVy = 0;
     if (p.attackComboReset <= 0) p.attackComboStep = 0;
     p.inputBufferTimer = Math.max(0, p.inputBufferTimer - dt);
     if (p.inputBufferTimer <= 0) p.inputBuffer = 0;
@@ -1390,9 +2622,19 @@ var PaintPhysicsWorld = class {
         p.comboTags = 0;
       }
     }
+    p.bulletImmunityTimer = Math.max(0, p.bulletImmunityTimer - dt);
+    if (p.state === 1 /* STAGGER */ || p.state === 2 /* RAGDOLL */) {
+      p.takenStunTime += dt;
+    } else {
+      p.takenStunTime = Math.max(0, p.takenStunTime - dt * 1.6);
+    }
     if (p.takenComboTimer > 0) {
       p.takenComboTimer -= dt;
-      if (p.takenComboTimer <= 0) p.takenComboCount = 0;
+      if (p.takenComboTimer <= 0) {
+        p.takenComboCount = 0;
+        p.takenComboDamage = 0;
+        p.takenStunTime = 0;
+      }
     }
     if (p.state === 4 /* KO */) {
       p.respawnTimer -= dt;
@@ -1443,17 +2685,22 @@ var PaintPhysicsWorld = class {
     }
     if (p.grabTargetId) {
       const target = this.players.find((pl) => pl.id === p.grabTargetId);
-      if (!target || target.state === 4 /* KO */ || pressed & BTN_LIGHT || pressed & BTN_HEAVY || pressed & BTN_GRAB || p.attackTimer <= 0.05) {
-        if (target && target.state !== 4 /* KO */) {
-          const throwAngle = input ? input.aimAngle : p.facing > 0 ? -0.45 : Math.PI + 0.45;
-          this.applyHit(p, target, 14, 920, throwAngle, 9 /* THROW */, true, CT_GRAB);
-        }
+      p.grabHoldTimer += dt;
+      if (!target || target.state === 4 /* KO */ || target.grabbedById !== p.id) {
         p.grabTargetId = null;
+        p.grabHoldTimer = 0;
+      } else if (pressed & (BTN_THROW | BTN_SHOOT)) {
+        this.releaseGrabbedRagdoll(p, input ? input.aimAngle : p.facing > 0 ? -0.35 : Math.PI + 0.35, false);
+      } else if (pressed & (BTN_SLAM | BTN_LIGHT | BTN_HEAVY)) {
+        this.releaseGrabbedRagdoll(p, Math.PI * 0.5, true);
+      } else if (p.grabHoldTimer >= RAGDOLL_GRAB_CONFIG.maxHoldSec || pressed & BTN_GRAB) {
+        this.releaseGrabbedRagdoll(p, input ? input.aimAngle : p.facing > 0 ? -0.45 : Math.PI + 0.45, false);
       } else {
         target.x = p.x + p.facing * 44;
-        target.y = p.y - 18;
-        target.vx = 0;
-        target.vy = 0;
+        target.y = p.y - 16;
+        target.vx = p.vx;
+        target.vy = p.vy;
+        target.stateTimer = Math.max(target.stateTimer, 0.35);
       }
     }
     if (p.grappleActive) {
@@ -1484,27 +2731,115 @@ var PaintPhysicsWorld = class {
     const moveY = input?.moveY ?? 0;
     const downHeld = Boolean(buttons & BTN_DOWN) || moveY > 0.55;
     const diveHeld = Boolean(buttons & BTN_DIVE);
+    const surfHeld = Boolean(buttons & BTN_SURF);
+    if (pressed & BTN_ROPE && !p.grabTargetId) {
+      this.tryToggleRope(p);
+    }
+    if (p.ropeActive) {
+      if (p.ropeAnchorTargetId) {
+        const tgt = this.players.find((t) => t.id === p.ropeAnchorTargetId);
+        if (!tgt || tgt.state !== 2 /* RAGDOLL */) {
+          p.ropeActive = false;
+          p.ropeTaut = false;
+          p.ropeAnchorTargetId = null;
+        } else {
+          p.ropeAnchorX = tgt.x + tgt.w * 0.5;
+          p.ropeAnchorY = tgt.y + tgt.h * 0.5;
+        }
+      } else if (p.ropeAnchorPlatIdx >= 0) {
+        const plat = this.platforms[p.ropeAnchorPlatIdx];
+        if (!plat || !plat.solid) {
+          p.ropeActive = false;
+          p.ropeTaut = false;
+        } else if (plat.def.moving) {
+          p.ropeAnchorX += plat.vx * dt;
+          p.ropeAnchorY += plat.vy * dt;
+        }
+      }
+    }
+    if (p.ropeActive) {
+      if (buttons & BTN_REEL_IN) p.ropeLen = Math.max(ROPE_CONFIG.minLenPx, p.ropeLen - ROPE_CONFIG.reelSpeedPx * dt);
+      if (buttons & BTN_REEL_OUT) p.ropeLen = Math.min(ROPE_CONFIG.maxLenPx, p.ropeLen + ROPE_CONFIG.reelSpeedPx * dt);
+      const pcx = p.x + p.w * 0.5;
+      const pcy = p.y + p.h * 0.42;
+      const dx = pcx - p.ropeAnchorX;
+      const dy = pcy - p.ropeAnchorY;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      if (!p.grounded && Math.abs(moveX) > 0.1) {
+        const tx = -ny;
+        const ty = nx;
+        p.vx += tx * moveX * ROPE_CONFIG.swingPumpAccel * dt * (dy >= 0 ? 1 : -0.4);
+        p.vy += ty * moveX * ROPE_CONFIG.swingPumpAccel * dt * 0.35;
+      }
+      if (dist > p.ropeLen) {
+        p.ropeTaut = true;
+        const corr = dist - p.ropeLen;
+        p.x -= nx * corr;
+        p.y -= ny * corr;
+        const vr = p.vx * nx + p.vy * ny;
+        if (vr > 0) {
+          p.vx -= vr * nx;
+          p.vy -= vr * ny;
+        }
+        if (p.ropeAnchorTargetId) {
+          const tgt = this.players.find((t) => t.id === p.ropeAnchorTargetId);
+          if (tgt && tgt.state === 2 /* RAGDOLL */) {
+            const torso = tgt.ragdollNodes[RN_TORSO];
+            torso.x += nx * Math.min(18, corr * 0.4);
+            torso.y += ny * Math.min(18, corr * 0.4);
+          }
+        }
+      } else {
+        p.ropeTaut = false;
+      }
+      if (pressed & BTN_JUMP) {
+        p.ropeActive = false;
+        p.ropeTaut = false;
+        p.ropeAnchorTargetId = null;
+        p.ropeAnchorPlatIdx = -1;
+        p.vy = Math.min(p.vy, ROPE_CONFIG.releaseJumpVy);
+        p.vx *= 1.18;
+        p.jumpsLeft = 1;
+        p.ropeCooldown = ROPE_CONFIG.cooldownSec;
+        p.jumpBufferTimer = 0;
+        this.events.push({ type: "ROPE_DETACH", id: this.nextEventId++, x: pcx, y: pcy, playerId: p.id, team: p.team });
+      }
+    }
     p.inkDive = diveHeld && ownInk && (p.grounded || p.wallContact !== 0);
     p.sliding = downHeld && p.grounded && Math.abs(p.vx) > 210;
     p.wallClimbing = false;
     const inkCfg = INK_TYPES[p.onInkType];
-    const speedFactor = ownInk ? inkCfg.speedMult * (p.inkDive ? 1.28 : 1) : enemyInk ? p.onInkType === 5 /* STICKY */ ? 0.5 : 0.76 : 1;
-    const maxSpeed = 420 * speedFactor * (p.sliding ? 1.15 : 1);
+    const surfableInk = p.grounded && ownInk && p.ink > 5 && !p.inkDive && (surfHeld || p.onInkType === 6 /* BOOST */ || p.onInkType === 1 /* SLIP */ || p.onInkType === 12 /* FREEZE */ || Math.abs(p.vx) > SURF_CONFIG.minFlowSpeedPx);
+    p.surfing = surfableInk && (Math.abs(moveX) > 0.08 || Math.abs(p.vx) > SURF_CONFIG.minFlowSpeedPx || surfHeld);
+    if (p.surfing) {
+      const flowDir = Math.abs(moveX) > 0.08 ? Math.sign(moveX) : Math.sign(p.vx || p.facing);
+      const targetSurfVx = flowDir * Math.min(SURF_CONFIG.maxSurfSpeedPx, SURF_CONFIG.baseMoveSpeedPx * inkCfg.speedMult * 1.48);
+      if (Math.abs(p.vx) < Math.abs(targetSurfVx)) {
+        p.vx += Math.sign(targetSurfVx - p.vx) * Math.min(Math.abs(targetSurfVx - p.vx), SURF_CONFIG.accelLimit * dt);
+      }
+      p.ink = Math.max(0, p.ink - SURF_CONFIG.inkDrainPerSec * dt);
+      p.surfWaveImpulse = Math.min(1, p.surfWaveImpulse + dt * 4);
+    }
+    const holdMult = p.grabTargetId ? RAGDOLL_GRAB_CONFIG.holdMoveMult : 1;
+    const speedFactor = (ownInk ? inkCfg.speedMult * (p.inkDive ? 1.28 : 1) : enemyInk ? p.onInkType === 5 /* STICKY */ ? 0.5 : 0.76 : 1) * holdMult;
+    const maxSpeed = Math.max(p.surfing ? SURF_CONFIG.maxSurfSpeedPx : 0, 420 * speedFactor * (p.sliding ? 1.15 : 1));
     const accel = (p.grounded ? 3100 : 1950) * (p.onInkType === 1 /* SLIP */ && p.grounded ? 0.58 : 1);
-    if (Math.abs(moveX) > 0.08 && p.dashingTimer <= 0) {
+    if (Math.abs(moveX) > 0.08 && p.dashingTimer <= 0 && !(p.ropeActive && !p.grounded)) {
       p.facing = moveX > 0 ? 1 : -1;
       const targetVx = moveX * maxSpeed;
       if (p.vx < targetVx) p.vx = Math.min(targetVx, p.vx + accel * dt);
       else if (p.vx > targetVx) p.vx = Math.max(targetVx, p.vx - accel * dt);
     }
-    if (pressed & BTN_DASH && p.dashCooldown <= 0 && p.ink >= 8) {
+    if (pressed & BTN_DASH && p.dashCooldown <= 0 && p.ink >= 8 && !p.grabTargetId) {
       const dir = Math.abs(moveX) > 0.1 ? Math.sign(moveX) : p.facing;
       p.vx = dir * 790 * (ownInk ? 1.15 : 1);
       p.vy *= 0.25;
       p.dashingTimer = 0.17;
       p.dashCooldown = 0.65;
       p.ink = Math.max(0, p.ink - 8);
-      this.paintRadius(p.x + p.w / 2, p.y + p.h, 38, p.team, p.inkType, dir);
+      this.paintRadius(p.x + p.w / 2, p.y + p.h, 38, p.team, p.inkType, dir, p.id);
       this.events.push({ type: "SPLASH", x: p.x + p.w / 2, y: p.y + p.h - 10, team: p.team, inkType: p.inkType, amount: 5 });
     }
     if (p.wallContact !== 0 && !p.grounded && (diveHeld || moveY < -0.3) && (ownInk || p.onInkType === 3 /* GRIP */)) {
@@ -1514,9 +2849,10 @@ var PaintPhysicsWorld = class {
     }
     if (p.jumpBufferTimer > 0) {
       const bounceBoost = ownInk && p.onInkType === 2 /* BOUNCE */ ? 1.24 : 1;
+      const surfBoost = p.surfing ? SURF_CONFIG.airLaunchMult : 1;
       const stickyPenalty = enemyInk && p.onInkType === 5 /* STICKY */ ? 0.72 : 1;
       if (p.grounded || p.coyoteTimer > 0) {
-        p.vy = -720 * bounceBoost * stickyPenalty;
+        p.vy = -720 * bounceBoost * surfBoost * stickyPenalty;
         p.grounded = false;
         p.coyoteTimer = 0;
         p.jumpBufferTimer = 0;
@@ -1535,26 +2871,28 @@ var PaintPhysicsWorld = class {
         this.events.push({ type: "SPLASH", x: p.x + p.w / 2, y: p.y + p.h, team: p.team, inkType: p.inkType, amount: 4 });
       }
     }
-    if (p.weapon === 3 /* ROLLER_DASH */ && p.grounded && Math.abs(p.vx) > 150) {
-      this.paintRadius(p.x + p.w / 2, p.y + p.h, 30, p.team, p.inkType, p.facing);
+    if ((p.weapon === 3 /* ROLLER_DASH */ || p.weapon === 13 /* FLUID_HOSE */) && p.grounded && Math.abs(p.vx) > 150) {
+      this.paintRadius(p.x + p.w / 2, p.y + p.h, 30, p.team, p.inkType, p.facing, p.id);
     }
     const wp = WEAPONS[p.weapon];
-    if (buttons & BTN_SHOOT && p.shootCooldown <= 0 && p.ink >= wp.shootInkCost && !p.inkDive) {
-      this.fireWeapon(p, wp);
-    }
-    if (p.inputBuffer & BTN_SPECIAL && p.specialCooldown <= 0 && p.ink >= wp.specialInkCost && !p.inkDive) {
-      p.inputBuffer &= ~BTN_SPECIAL;
-      this.performSpecial(p, wp, moveX, moveY);
-    } else if (p.inputBuffer & BTN_HEAVY && p.heavyCooldown <= 0 && p.ink >= wp.heavyInkCost && !p.inkDive) {
-      p.inputBuffer &= ~BTN_HEAVY;
-      this.performMelee(p, wp, 2 /* HEAVY */, moveY);
-    } else if (p.inputBuffer & BTN_GRAB && p.meleeCooldown <= 0 && !p.grabTargetId && !p.inkDive) {
-      p.inputBuffer &= ~BTN_GRAB;
-      this.performGrab(p);
-    } else if (p.inputBuffer & BTN_LIGHT && p.meleeCooldown <= 0 && !p.inkDive) {
-      p.inputBuffer &= ~BTN_LIGHT;
-      const kind = !p.grounded ? 5 /* AIR */ : moveY < -0.5 ? 3 /* UP */ : moveY > 0.5 ? 4 /* DOWN */ : 1 /* LIGHT */;
-      this.performMelee(p, wp, kind, moveY);
+    if (!p.grabTargetId) {
+      if (buttons & BTN_SHOOT && p.shootCooldown <= 0 && p.ink >= wp.shootInkCost && !p.inkDive) {
+        this.fireWeapon(p, wp);
+      }
+      if (p.inputBuffer & BTN_SPECIAL && p.specialCooldown <= 0 && p.ink >= wp.specialInkCost && !p.inkDive) {
+        p.inputBuffer &= ~BTN_SPECIAL;
+        this.performSpecial(p, wp, moveX, moveY);
+      } else if (p.inputBuffer & BTN_HEAVY && p.heavyCooldown <= 0 && p.ink >= wp.heavyInkCost && !p.inkDive) {
+        p.inputBuffer &= ~BTN_HEAVY;
+        this.performMelee(p, wp, 2 /* HEAVY */, moveY);
+      } else if (p.inputBuffer & BTN_GRAB && p.grabCooldown <= 0 && p.meleeCooldown <= 0 && !p.grabTargetId && !p.inkDive) {
+        p.inputBuffer &= ~BTN_GRAB;
+        this.performGrab(p);
+      } else if (p.inputBuffer & BTN_LIGHT && p.meleeCooldown <= 0 && !p.inkDive) {
+        p.inputBuffer &= ~BTN_LIGHT;
+        const kind = !p.grounded ? 5 /* AIR */ : moveY < -0.5 ? 3 /* UP */ : moveY > 0.5 ? 4 /* DOWN */ : 1 /* LIGHT */;
+        this.performMelee(p, wp, kind, moveY);
+      }
     }
     this.integrateNormalBody(p, moveX, downHeld, p.inkDive, dt);
     if (p.ragdollRecoveryBlend > 0) {
@@ -1582,13 +2920,14 @@ var PaintPhysicsWorld = class {
     if (p.grounded && p.onInkOwner === p.team && p.onInkType === 6 /* BOOST */) {
       p.vx += p.facing * 680 * dt;
     }
+    const prevX = p.x;
     p.x += p.vx * dt;
     p.wallContact = 0;
     for (let pi = 0; pi < this.platforms.length; pi++) {
       const plat = this.platforms[pi];
       if (!plat.solid || plat.def.oneWay) continue;
       if (this.aabbOverlap(p.x, p.y, p.w, p.h, plat.x, plat.y, plat.def.w, plat.def.h)) {
-        if (p.vx > 0) {
+        if (p.vx > 0 && prevX + p.w <= plat.x + 14) {
           p.x = plat.x - p.w;
           p.wallContact = 1;
           const cell = this.sampleCellAt(pi, 2 /* LEFT */, p.x + p.w, p.y + p.h * 0.5);
@@ -1596,7 +2935,8 @@ var PaintPhysicsWorld = class {
             p.onInkOwner = cell.owner;
             p.onInkType = cell.inkType;
           }
-        } else if (p.vx < 0) {
+          p.vx = 0;
+        } else if (p.vx < 0 && prevX >= plat.x + plat.def.w - 14) {
           p.x = plat.x + plat.def.w;
           p.wallContact = -1;
           const cell = this.sampleCellAt(pi, 3 /* RIGHT */, p.x, p.y + p.h * 0.5);
@@ -1604,8 +2944,8 @@ var PaintPhysicsWorld = class {
             p.onInkOwner = cell.owner;
             p.onInkType = cell.inkType;
           }
+          p.vx = 0;
         }
-        p.vx = 0;
       }
     }
     const prevGrounded = p.grounded;
@@ -1660,34 +3000,7 @@ var PaintPhysicsWorld = class {
         }
       }
     }
-    const pcx = p.x + p.w * 0.5;
-    const pcy = p.y + p.h * 0.5;
-    for (const g of this.map.gimmicks) {
-      if (g.kind === "CONVEYOR" && p.grounded && pcx >= g.x && pcx <= g.x + g.w && Math.abs(p.y + p.h - g.y - 20) < 34) {
-        p.x += (g.vx ?? 0) * dt;
-      } else if (g.kind === "JUMP_PAD" && this.aabbOverlap(p.x, p.y, p.w, p.h, g.x, g.y, g.w, g.h)) {
-        p.vy = g.vy ?? -1e3;
-        p.grounded = false;
-        p.jumpsLeft = 1;
-        this.events.push({ type: "BOUNCE", x: g.x + g.w / 2, y: g.y, power: 900 });
-      } else if (g.kind === "BUMPER") {
-        const bx = g.x + g.w * 0.5;
-        const by = g.y + g.h * 0.5;
-        const br = g.radius ?? 34;
-        const dx = pcx - bx;
-        const dy = pcy - by;
-        const dist = Math.hypot(dx, dy);
-        if (dist < br + 28 && dist > 0.1) {
-          const nx = dx / dist;
-          const ny = dy / dist;
-          p.vx = nx * 840;
-          p.vy = ny * 780;
-          p.x += nx * (br + 30 - dist);
-          p.y += ny * (br + 30 - dist);
-          this.events.push({ type: "BOUNCE", x: bx, y: by, power: 820 });
-        }
-      }
-    }
+    this.applyGimmickCollisionsNormal(p, dt);
     p.x = Math.max(48, Math.min(WORLD_WIDTH - 48 - p.w, p.x));
     p.y = Math.max(48, Math.min(WORLD_HEIGHT - 48 - p.h, p.y));
   }
@@ -1696,9 +3009,19 @@ var PaintPhysicsWorld = class {
     const cy = p.y + p.h * 0.5;
     p.state = 2 /* RAGDOLL */;
     p.stateTimer = Math.min(2.6, Math.max(0.55, duration));
-    p.grabTargetId = null;
+    if (p.grabTargetId) {
+      const held = this.players.find((pl) => pl.id === p.grabTargetId);
+      if (held) held.grabbedById = null;
+      p.grabTargetId = null;
+      p.grabHoldTimer = 0;
+    }
     p.grappleActive = false;
+    p.ropeActive = false;
+    p.ropeTaut = false;
+    p.ropeAnchorTargetId = null;
+    p.surfing = false;
     p.inkDive = false;
+    p.wallBounceComboCount = 0;
     p.ragdollNodes = createRagdollNodes(cx, cy, impulseVx, impulseVy);
     const spin = impulseVx * 8e-3 + (this.rand() - 0.5) * 4;
     p.ragdollNodes[RN_HEAD].px -= spin * 1.4;
@@ -1772,6 +3095,29 @@ var PaintPhysicsWorld = class {
                 n.py = n.y + (vy - (1 + rest) * vn * ny) * (1 - fric * 0.15);
                 if (i === RN_TORSO || i === RN_HEAD) {
                   this.events.push({ type: "BOUNCE", x: n.x, y: n.y, power: speed * 60, team: p.team });
+                  const lastAttacker = this.players.find(
+                    (pl) => pl.id === p.thrownByAttackerId || pl.team !== p.team && this.time - pl.lastHitTime < 2.6
+                  );
+                  if (lastAttacker && speed > 10.5) {
+                    if (Math.abs(nx) > Math.abs(ny)) {
+                      p.wallBounceComboCount++;
+                      if (p.wallBounceComboCount >= 3) {
+                        this.awardSpecialCombo(lastAttacker, "PINBALL_MASTER" /* PINBALL_MASTER */, n.x, n.y);
+                        p.wallBounceComboCount = 0;
+                      }
+                    }
+                    if (p.thrownByAttackerId === lastAttacker.id && p.thrownTimer > 0) {
+                      this.awardSpecialCombo(lastAttacker, "RAGDOLL_THROW" /* RAGDOLL_THROW */, n.x, n.y);
+                      p.thrownByAttackerId = null;
+                    }
+                    if (ny < -0.55 && p.peakFallVy > 620) {
+                      this.awardSpecialCombo(lastAttacker, "METEOR_CRASH" /* METEOR_CRASH */, n.x, n.y);
+                      p.peakFallVy = 0;
+                    }
+                    if (ny < -0.55 && p.inGravityZone) {
+                      this.awardSpecialCombo(lastAttacker, "GRAVITY_SLAM" /* GRAVITY_SLAM */, n.x, n.y);
+                    }
+                  }
                   if (this.modeId === "RAGDOLL_MAYHEM" /* RAGDOLL_MAYHEM */ && speed > 13) {
                     this.applySelfWallDamage(p, Math.min(10, speed * 0.35), Math.abs(nx) > Math.abs(ny) ? CT_WALL : CT_FLOOR);
                   } else if (speed > 16) {
@@ -1817,21 +3163,38 @@ var PaintPhysicsWorld = class {
       p.vx *= 0.65;
       p.vy = Math.min(p.vy * 0.5, -180);
       p.jumpsLeft = 1;
-      p.invulnTimer = 0.25;
+      p.invulnTimer = 0.85;
+      p.takenComboCount = 0;
+      p.takenComboDamage = 0;
+      p.takenStunTime = 0;
       this.events.push({ type: "RAGDOLL_END", x: torso.x, y: torso.y, playerId: p.id, team: p.team });
     }
   }
   performTechRecovery(p, input) {
     const dir = input && Math.abs(input.moveX) > 0.2 ? Math.sign(input.moveX) : p.facing;
+    if (p.grabbedById) {
+      const holder = this.players.find((pl) => pl.id === p.grabbedById);
+      if (holder && holder.grabTargetId === p.id) {
+        holder.grabTargetId = null;
+        holder.grabHoldTimer = 0;
+        holder.grabCooldown = RAGDOLL_GRAB_CONFIG.cooldownSec;
+      }
+      p.grabbedById = null;
+      p.regrabImmunityTimer = RAGDOLL_GRAB_CONFIG.regrabImmunitySec;
+    }
+    p.thrownByAttackerId = null;
+    p.thrownTimer = 0;
     p.state = 0 /* NORMAL */;
     p.stateTimer = 0;
-    p.techCooldown = 1.4;
-    p.invulnTimer = 0.35;
+    p.techCooldown = 0.9;
+    p.invulnTimer = 0.8;
     p.ragdollRecoveryBlend = 1;
-    p.vx = dir * 480;
-    p.vy = -440;
+    p.vx = dir * 520;
+    p.vy = -460;
     p.jumpsLeft = 1;
     p.takenComboCount = 0;
+    p.takenComboDamage = 0;
+    p.takenStunTime = 0;
     this.events.push({ type: "TECH", x: p.x + p.w / 2, y: p.y + p.h / 2, playerId: p.id, team: p.team });
   }
   applySelfWallDamage(victim, dmg, tag) {
@@ -1860,6 +3223,10 @@ var PaintPhysicsWorld = class {
     for (let i = 0; i < wp.shootCount; i++) {
       const spread = (this.rand() - 0.5) * 2 * wp.shootSpread;
       const ang = p.aimAngle + spread;
+      const isDisc = p.weapon === 10 /* PAINT_DISC */;
+      const isBoom = p.weapon === 14 /* PAINT_BOOMERANG */;
+      const isAnchor = p.weapon === 15 /* GRAVITY_ANCHOR */;
+      const life = isBoom ? 1.75 : isDisc ? 2.4 : 1.5;
       this.projectiles.push({
         id: this.nextProjectileId++,
         ownerId: p.id,
@@ -1872,11 +3239,14 @@ var PaintPhysicsWorld = class {
         vy: Math.sin(ang) * wp.shootSpeed,
         radius: wp.shootRadius,
         damage: wp.shootDamage,
-        knockback: p.weapon === 6 /* PAINT_CANNON */ ? 640 : 210,
-        life: 1.5,
-        maxLife: 1.5,
-        gravityScale: p.weapon === 4 /* GRAVITY_BRUSH */ ? 0.35 : 0.72,
-        isSpecial: false
+        knockback: p.weapon === 6 /* PAINT_CANNON */ ? 640 : p.weapon === 9 /* SPRING_GLOVE */ ? 540 : 210,
+        life,
+        maxLife: life,
+        gravityScale: isDisc ? 0.14 : isBoom ? 0.12 : p.weapon === 4 /* GRAVITY_BRUSH */ || isAnchor ? 0.35 : 0.72,
+        isSpecial: false,
+        bouncesLeft: isDisc ? 5 : 0,
+        returning: false,
+        isAnchor
       });
     }
     const rx = -Math.cos(p.aimAngle) * wp.shootRecoil;
@@ -1924,8 +3294,20 @@ var PaintPhysicsWorld = class {
     const hy = p.y + p.h * 0.46 + Math.sin(angle) * (range * 0.62);
     p.vx += Math.cos(angle) * (isHeavy ? 320 : 190);
     if (kind === 3 /* UP */) p.vy = Math.min(p.vy, -240);
-    this.paintRadius(hx, hy, isHeavy ? 62 : 44, p.team, p.inkType, p.facing);
+    this.paintRadius(hx, hy, isHeavy ? 62 : 44, p.team, p.inkType, p.facing, p.id);
     this.events.push({ type: "MELEE", x: hx, y: hy, team: p.team, weapon: p.weapon, amount: isHeavy ? 2 : 1 });
+    if (p.weapon === 11 /* INK_VACUUM */ && !isHeavy) {
+      let sucked = 0;
+      for (const cell of this.cells) {
+        if (cell.owner === 0 /* NEUTRAL */ || cell.owner === p.team) continue;
+        if (Math.hypot(cell.x + cell.w * 0.5 - hx, cell.y + cell.h * 0.5 - hy) < 110) {
+          this.applyCellPaint(cell, 0 /* NEUTRAL */, 0 /* NORMAL */, 0, 0);
+          sucked++;
+          if (sucked >= 8) break;
+        }
+      }
+      if (sucked > 0) p.ink = Math.min(p.maxInk, p.ink + sucked * 2.5);
+    }
     for (const target of this.players) {
       if (target.id === p.id || target.team === p.team || target.state === 4 /* KO */) continue;
       const tcx = target.x + target.w * 0.5;
@@ -1933,24 +3315,33 @@ var PaintPhysicsWorld = class {
       const dist = Math.hypot(tcx - hx, tcy - hy);
       if (dist <= range * 0.72 + 26) {
         const shouldRagdoll = isHeavy || kb >= wp.ragdollThreshold || target.takenComboCount >= 4;
-        this.applyHit(p, target, dmg, kb, angle, kind, shouldRagdoll, tag);
+        const hitAng = kb < 0 ? Math.atan2(p.y - target.y, p.x - target.x) : angle;
+        this.applyHit(p, target, dmg, Math.abs(kb), hitAng, kind, shouldRagdoll, tag);
+        if (p.ropeActive && Math.hypot(p.vx, p.vy) > ROPE_CONFIG.ramSpeedThreshold) {
+          this.awardSpecialCombo(p, "SWING_BREAKER" /* SWING_BREAKER */, tcx, tcy);
+        }
+        if (p.surfing && Math.abs(p.vx) > SURF_CONFIG.minFlowSpeedPx * 1.4) {
+          this.awardSpecialCombo(p, "SURF_IMPACT" /* SURF_IMPACT */, tcx, tcy);
+        }
       }
     }
   }
   performGrab(p) {
     p.attackKind = 8 /* GRAB */;
-    p.attackTimer = 0.52;
-    p.meleeCooldown = 0.45;
-    const gx = p.x + p.w * 0.5 + p.facing * 52;
-    const gy = p.y + p.h * 0.46;
+    p.attackTimer = 0.24;
+    p.meleeCooldown = 0.3;
+    const pcx = p.x + p.w * 0.5;
+    const pcy = p.y + p.h * 0.46;
     for (const target of this.players) {
-      if (target.id === p.id || target.team === p.team || target.state === 4 /* KO */) continue;
-      const dist = Math.hypot(target.x + target.w * 0.5 - gx, target.y + target.h * 0.5 - gy);
-      if (dist < 62) {
+      if (target.id === p.id || target.team === p.team || target.state !== 2 /* RAGDOLL */) continue;
+      if (target.grabbedById || target.regrabImmunityTimer > 0) continue;
+      const dist = Math.hypot(target.x + target.w * 0.5 - pcx, target.y + target.h * 0.5 - pcy);
+      if (dist <= RAGDOLL_GRAB_CONFIG.maxRangePx) {
         p.grabTargetId = target.id;
-        target.state = 1 /* STAGGER */;
-        target.stateTimer = 0.55;
-        this.events.push({ type: "HIT", x: gx, y: gy, amount: 0, text: "GRAB", team: p.team });
+        p.grabHoldTimer = 0;
+        target.grabbedById = p.id;
+        target.stateTimer = Math.max(target.stateTimer, RAGDOLL_GRAB_CONFIG.maxHoldSec);
+        this.events.push({ type: "HIT", x: target.x + target.w * 0.5, y: target.y + target.h * 0.5, amount: 0, text: "GRABBED!", team: p.team });
         break;
       }
     }
@@ -2090,6 +3481,149 @@ var PaintPhysicsWorld = class {
         this.events.push({ type: "MELEE", x: cx, y: cy, team: p.team, weapon: p.weapon, amount: 3 });
         break;
       }
+      // === v1.1 New 8 Weapons Specials ===
+      case 8 /* INK_CHAINSAW */: {
+        p.vx = dir * 680;
+        this.paintRadius(cx + dir * 56, cy, 86, p.team, p.inkType, dir, p.id);
+        for (const tgt of this.players) {
+          if (tgt.team === p.team || tgt.state === 4 /* KO */) continue;
+          if (Math.hypot(tgt.x - p.x, tgt.y - p.y) < 155) {
+            this.applyHit(p, tgt, wp.specialDamage * 0.55, wp.specialKnockback * 0.55, dir > 0 ? -0.15 : Math.PI + 0.15, 7 /* SPECIAL */, false, CT_LIGHT);
+            this.applyHit(p, tgt, wp.specialDamage * 0.6, wp.specialKnockback, dir > 0 ? -0.35 : Math.PI + 0.35, 7 /* SPECIAL */, true, CT_HEAVY);
+          }
+        }
+        this.events.push({ type: "MELEE", x: cx + dir * 56, y: cy, team: p.team, weapon: p.weapon, amount: 3 });
+        break;
+      }
+      case 9 /* SPRING_GLOVE */: {
+        this.paintRadius(cx + dir * 110, cy, 72, p.team, p.inkType, dir, p.id);
+        for (const tgt of this.players) {
+          if (tgt.team === p.team || tgt.state === 4 /* KO */) continue;
+          if (Math.hypot(tgt.x + tgt.w * 0.5 - (cx + dir * 90), tgt.y + tgt.h * 0.5 - cy) < 175) {
+            this.applyHit(p, tgt, wp.specialDamage, wp.specialKnockback, dir > 0 ? -0.25 : Math.PI + 0.25, 7 /* SPECIAL */, true, CT_HEAVY | CT_WALL);
+          }
+        }
+        this.events.push({ type: "BOUNCE", x: cx + dir * 110, y: cy, power: 1100, team: p.team });
+        break;
+      }
+      case 10 /* PAINT_DISC */: {
+        for (let i = -1; i <= 1; i++) {
+          const ang = p.aimAngle + i * 0.22;
+          this.projectiles.push({
+            id: this.nextProjectileId++,
+            ownerId: p.id,
+            team: p.team,
+            inkType: p.inkType,
+            weapon: p.weapon,
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * 980,
+            vy: Math.sin(ang) * 980,
+            radius: 13,
+            damage: wp.specialDamage,
+            knockback: wp.specialKnockback,
+            life: 2.6,
+            maxLife: 2.6,
+            gravityScale: 0.12,
+            isSpecial: true,
+            bouncesLeft: 5
+          });
+        }
+        break;
+      }
+      case 11 /* INK_VACUUM */: {
+        if (this.activeFields.length < 18) {
+          this.activeFields.push({
+            id: this.nextFieldId++,
+            kind: "VACUUM",
+            ownerId: p.id,
+            team: p.team,
+            x: cx + Math.cos(p.aimAngle) * 180,
+            y: cy + Math.sin(p.aimAngle) * 120,
+            radius: 210,
+            life: 1.6,
+            maxLife: 1.6,
+            color: "#38BDF8"
+          });
+        }
+        this.events.push({ type: "SPLASH", x: cx, y: cy, team: p.team, inkType: p.inkType, amount: 12 });
+        break;
+      }
+      case 12 /* INK_PILE_BUNKER */: {
+        this.paintRadius(cx + dir * 68, cy + 20, 128, p.team, p.inkType, dir, p.id);
+        this.triggerInkExplosion(cx + dir * 68, cy + 16, p.team, 185, wp.specialKnockback, wp.specialDamage, p.id);
+        break;
+      }
+      case 13 /* FLUID_HOSE */: {
+        for (let i = 0; i < 6; i++) {
+          const ang = p.aimAngle + (i - 2.5) * 0.08;
+          this.projectiles.push({
+            id: this.nextProjectileId++,
+            ownerId: p.id,
+            team: p.team,
+            inkType: p.inkType,
+            weapon: p.weapon,
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * (760 + i * 55),
+            vy: Math.sin(ang) * (760 + i * 55),
+            radius: 13,
+            damage: wp.specialDamage * 0.45,
+            knockback: wp.specialKnockback * 0.7,
+            life: 1.25,
+            maxLife: 1.25,
+            gravityScale: 0.6,
+            isSpecial: true
+          });
+        }
+        break;
+      }
+      case 14 /* PAINT_BOOMERANG */: {
+        for (const offset of [-0.24, 0.24]) {
+          const ang = p.aimAngle + offset;
+          this.projectiles.push({
+            id: this.nextProjectileId++,
+            ownerId: p.id,
+            team: p.team,
+            inkType: p.inkType,
+            weapon: p.weapon,
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * 940,
+            vy: Math.sin(ang) * 940,
+            radius: 14,
+            damage: wp.specialDamage,
+            knockback: wp.specialKnockback,
+            life: 1.9,
+            maxLife: 1.9,
+            gravityScale: 0.1,
+            isSpecial: true,
+            returning: false
+          });
+        }
+        break;
+      }
+      case 15 /* GRAVITY_ANCHOR */: {
+        const ax = cx + Math.cos(p.aimAngle) * 260;
+        const ay = cy + Math.sin(p.aimAngle) * 200;
+        if (this.activeFields.length < 18) {
+          this.activeFields.push({
+            id: this.nextFieldId++,
+            kind: "GRAVITY_LOCK",
+            ownerId: p.id,
+            team: p.team,
+            x: Math.max(80, Math.min(WORLD_WIDTH - 80, ax)),
+            y: Math.max(80, Math.min(WORLD_HEIGHT - 80, ay)),
+            radius: 215,
+            life: 3.2,
+            maxLife: 3.2,
+            color: "#818CF8"
+          });
+        }
+        this.paintRadius(ax, ay, 96, p.team, p.inkType, dir, p.id);
+        this.events.push({ type: "EXPLODE", x: ax, y: ay, team: p.team, inkType: p.inkType, amount: 140 });
+        break;
+      }
     }
   }
   triggerInkExplosion(x, y, team, radius, knockback, damage, ownerId) {
@@ -2114,27 +3648,55 @@ var PaintPhysicsWorld = class {
       }
     }
   }
-  applyHit(attacker, victim, baseDamage, baseKnockback, angle, _kind, forceRagdoll, tagBit) {
+  applyHit(attacker, victim, baseDamage, baseKnockback, angle, kind, forceRagdoll, tagBit) {
     if (victim.invulnTimer > 0 || victim.state === 4 /* KO */) return;
+    const isLightBullet = kind === 6 /* SHOOT */ && !forceRagdoll;
+    if (isLightBullet && victim.bulletImmunityTimer > 0) return;
     victim.takenComboCount++;
     victim.takenComboTimer = 2;
-    const scaling = Math.max(0.32, 1 - (victim.takenComboCount - 1) * 0.11);
+    const scaling = Math.max(0.28, 1 - (victim.takenComboCount - 1) * 0.18);
     const dmg = Math.max(2, baseDamage * scaling);
+    victim.takenComboDamage += dmg;
     const modeCfg = GAME_MODES.find((m) => m.id === this.modeId) ?? GAME_MODES[0];
-    const kb = baseKnockback * modeCfg.knockbackMult * (1 + (1 - victim.hp / victim.maxHp) * 0.45);
+    const pushScale = 1 + (victim.takenComboCount - 1) * 0.22;
+    const kb = baseKnockback * modeCfg.knockbackMult * (1 + (1 - victim.hp / victim.maxHp) * 0.35) * pushScale;
     const ivx = Math.cos(angle) * kb;
     const ivy = Math.sin(angle) * kb - 160;
     victim.hp = Math.max(0, victim.hp - dmg);
-    victim.hitFlash = 0.16;
-    if (victim.takenComboCount >= 8) {
-      victim.invulnTimer = 0.7;
+    victim.hitFlash = 0.15;
+    const shouldBreak = victim.takenComboCount >= 5 || victim.takenComboDamage >= 45 || victim.takenStunTime >= 1.5;
+    if (shouldBreak) {
+      victim.invulnTimer = 1.45;
+      victim.bulletImmunityTimer = 1.45;
       victim.takenComboCount = 0;
-      this.enterRagdoll(victim, ivx * 1.15, ivy - 220, 0.65);
+      victim.takenComboDamage = 0;
+      victim.takenStunTime = 0;
+      victim.ink = Math.min(victim.maxInk, victim.ink + 18);
+      const escapeDir = victim.x >= attacker.x ? 1 : -1;
+      victim.state = 0 /* NORMAL */;
+      victim.stateTimer = 0;
+      victim.vx = escapeDir * 680;
+      victim.vy = -520;
+      victim.jumpsLeft = 2;
+      this.events.push({
+        type: "TECH",
+        x: victim.x + victim.w * 0.5,
+        y: victim.y + victim.h * 0.2,
+        playerId: victim.id,
+        team: victim.team,
+        text: "COMBO BREAK!"
+      });
+    } else if (isLightBullet) {
+      victim.bulletImmunityTimer = 0.22;
+      if (victim.state === 0 /* NORMAL */) {
+        victim.vx += Math.cos(angle) * Math.min(260, kb * 0.6);
+        victim.vy = Math.min(victim.vy, -80);
+      }
     } else if (forceRagdoll || kb >= 620) {
-      this.enterRagdoll(victim, ivx, ivy, 0.65 + Math.min(1.4, kb / 900));
+      this.enterRagdoll(victim, ivx, ivy, 0.55 + Math.min(0.85, kb / 1100));
     } else {
       victim.state = 1 /* STAGGER */;
-      victim.stateTimer = 0.24;
+      victim.stateTimer = 0.2;
       victim.vx = ivx;
       victim.vy = ivy;
     }
@@ -2160,7 +3722,7 @@ var PaintPhysicsWorld = class {
       team: attacker.team,
       playerId: attacker.id,
       targetId: victim.id,
-      text: attacker.comboCount >= 2 ? `${attacker.comboCount} HIT \xB7 ${attacker.comboName}` : void 0
+      text: shouldBreak ? "BREAK!" : attacker.comboCount >= 2 ? `${attacker.comboCount} HIT \xB7 ${attacker.comboName}` : void 0
     });
     if (victim.hp <= 0) {
       this.triggerKO(attacker, victim);
@@ -2215,6 +3777,14 @@ var PaintPhysicsWorld = class {
     p.state = 0 /* NORMAL */;
     p.invulnTimer = 1.6;
     p.takenComboCount = 0;
+    p.ropeActive = false;
+    p.ropeTaut = false;
+    p.ropeAnchorTargetId = null;
+    p.grabTargetId = null;
+    p.grabbedById = null;
+    p.thrownByAttackerId = null;
+    p.surfing = false;
+    p.wallBounceComboCount = 0;
     p.ragdollNodes = createRagdollNodes(sp.x + p.w / 2, sp.y + p.h / 2);
   }
   resolvePlayerCollisions() {
@@ -2236,8 +3806,18 @@ var PaintPhysicsWorld = class {
           b.x += nx * push;
           if (a.state === 2 /* RAGDOLL */ && Math.hypot(a.vx, a.vy) > 650 && b.team !== a.team) {
             this.applyHit(a, b, 10, 650, Math.atan2(ny, nx), 2 /* HEAVY */, true, CT_WALL);
+            const thrower = a.thrownByAttackerId ? this.players.find((pl) => pl.id === a.thrownByAttackerId) : void 0;
+            if (thrower) this.awardSpecialCombo(thrower, "DOUBLE_COLLISION" /* DOUBLE_COLLISION */, b.x + b.w * 0.5, b.y + b.h * 0.5);
           } else if (b.state === 2 /* RAGDOLL */ && Math.hypot(b.vx, b.vy) > 650 && b.team !== a.team) {
             this.applyHit(b, a, 10, 650, Math.atan2(-ny, -nx), 2 /* HEAVY */, true, CT_WALL);
+            const thrower = b.thrownByAttackerId ? this.players.find((pl) => pl.id === b.thrownByAttackerId) : void 0;
+            if (thrower) this.awardSpecialCombo(thrower, "DOUBLE_COLLISION" /* DOUBLE_COLLISION */, a.x + a.w * 0.5, a.y + a.h * 0.5);
+          } else if (a.ropeActive && Math.hypot(a.vx, a.vy) > ROPE_CONFIG.ramSpeedThreshold && b.team !== a.team && b.invulnTimer <= 0) {
+            this.applyHit(a, b, 16, 780, Math.atan2(ny, nx), 2 /* HEAVY */, true, CT_AIR);
+            this.awardSpecialCombo(a, "SWING_BREAKER" /* SWING_BREAKER */, b.x + b.w * 0.5, b.y + b.h * 0.5);
+          } else if (b.ropeActive && Math.hypot(b.vx, b.vy) > ROPE_CONFIG.ramSpeedThreshold && a.team !== b.team && a.invulnTimer <= 0) {
+            this.applyHit(b, a, 16, 780, Math.atan2(-ny, -nx), 2 /* HEAVY */, true, CT_AIR);
+            this.awardSpecialCombo(b, "SWING_BREAKER" /* SWING_BREAKER */, a.x + a.w * 0.5, a.y + a.h * 0.5);
           }
         }
       }
@@ -2247,23 +3827,63 @@ var PaintPhysicsWorld = class {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
       proj.life -= dt;
+      const owner = this.players.find((pl) => pl.id === proj.ownerId) ?? null;
+      if (proj.weapon === 14 /* PAINT_BOOMERANG */ && owner) {
+        if (proj.life < proj.maxLife * 0.58) proj.returning = true;
+        if (proj.returning) {
+          const dx = owner.x + owner.w * 0.5 - proj.x;
+          const dy = owner.y + owner.h * 0.45 - proj.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          proj.vx += dx / dist * 2800 * dt;
+          proj.vy += dy / dist * 2800 * dt;
+          const sp = Math.hypot(proj.vx, proj.vy);
+          if (sp > 1050) {
+            proj.vx = proj.vx / sp * 1050;
+            proj.vy = proj.vy / sp * 1050;
+          }
+          if (dist < 32) {
+            this.projectiles.splice(i, 1);
+            continue;
+          }
+        }
+      }
       proj.vy += GRAVITY * proj.gravityScale * dt;
       proj.x += proj.vx * dt;
       proj.y += proj.vy * dt;
       let remove = proj.life <= 0;
-      const owner = this.players.find((pl) => pl.id === proj.ownerId) ?? null;
       if (!remove) {
         for (const tgt of this.players) {
           if (tgt.state === 4 /* KO */ || tgt.team === proj.team) continue;
+          const isHeavyProj = proj.isSpecial || proj.weapon === 6 /* PAINT_CANNON */ || proj.weapon === 12 /* INK_PILE_BUNKER */;
+          if (tgt.invulnTimer > 0 || !isHeavyProj && tgt.bulletImmunityTimer > 0) continue;
           if (proj.x + proj.radius > tgt.x && proj.x - proj.radius < tgt.x + tgt.w && proj.y + proj.radius > tgt.y && proj.y - proj.radius < tgt.y + tgt.h) {
             const ang = Math.atan2(proj.vy, proj.vx);
             if (owner) {
-              this.applyHit(owner, tgt, proj.damage, proj.knockback, ang, 6 /* SHOOT */, proj.isSpecial || proj.weapon === 6 /* PAINT_CANNON */, CT_LIGHT);
+              this.applyHit(owner, tgt, proj.damage, proj.knockback, ang, 6 /* SHOOT */, isHeavyProj, CT_LIGHT);
+              if (owner.surfing && Math.abs(owner.vx) > SURF_CONFIG.minFlowSpeedPx * 1.4) {
+                this.awardSpecialCombo(owner, "SURF_IMPACT" /* SURF_IMPACT */, tgt.x + tgt.w * 0.5, tgt.y + tgt.h * 0.5);
+              }
             }
             if (proj.inkType === 7 /* EXPLODE */ || proj.weapon === 6 /* PAINT_CANNON */) {
               this.triggerInkExplosion(proj.x, proj.y, proj.team, 120, proj.knockback * 1.1, proj.damage * 0.6, proj.ownerId);
             }
-            remove = true;
+            if (proj.isAnchor && this.activeFields.length < 18) {
+              this.activeFields.push({
+                id: this.nextFieldId++,
+                kind: "GRAVITY_LOCK",
+                ownerId: proj.ownerId,
+                team: proj.team,
+                x: proj.x,
+                y: proj.y,
+                radius: 165,
+                life: 2.4,
+                maxLife: 2.4,
+                color: "#818CF8"
+              });
+            }
+            if (proj.weapon !== 14 /* PAINT_BOOMERANG */) {
+              remove = true;
+            }
             break;
           }
         }
@@ -2273,9 +3893,36 @@ var PaintPhysicsWorld = class {
           const plat = this.platforms[pi];
           if (!plat.solid) continue;
           if (proj.x + proj.radius > plat.x && proj.x - proj.radius < plat.x + plat.def.w && proj.y + proj.radius > plat.y && proj.y - proj.radius < plat.y + plat.def.h) {
-            const r = proj.isSpecial ? 78 : proj.weapon === 6 /* PAINT_CANNON */ ? 74 : proj.weapon === 3 /* ROLLER_DASH */ ? 54 : 46;
-            const count = this.paintRadius(proj.x, proj.y, r, proj.team, proj.inkType, Math.sign(proj.vx));
+            const r = proj.isSpecial ? 78 : proj.weapon === 6 /* PAINT_CANNON */ ? 74 : proj.weapon === 13 /* FLUID_HOSE */ ? 58 : proj.weapon === 3 /* ROLLER_DASH */ ? 54 : 46;
+            const count = this.paintRadius(proj.x, proj.y, r, proj.team, proj.inkType, Math.sign(proj.vx), proj.ownerId);
             if (owner) owner.paintCount += count;
+            if ((proj.bouncesLeft ?? 0) > 0) {
+              proj.bouncesLeft = (proj.bouncesLeft ?? 1) - 1;
+              const overlapL = proj.x + proj.radius - plat.x;
+              const overlapR = plat.x + plat.def.w - (proj.x - proj.radius);
+              const overlapT = proj.y + proj.radius - plat.y;
+              const overlapB = plat.y + plat.def.h - (proj.y - proj.radius);
+              const minX = Math.min(overlapL, overlapR);
+              const minY = Math.min(overlapT, overlapB);
+              if (minX < minY) proj.vx = -proj.vx * 0.96;
+              else proj.vy = -proj.vy * 0.96;
+              this.events.push({ type: "BOUNCE", x: proj.x, y: proj.y, power: 600, team: proj.team });
+              break;
+            }
+            if (proj.isAnchor && this.activeFields.length < 18) {
+              this.activeFields.push({
+                id: this.nextFieldId++,
+                kind: "GRAVITY_LOCK",
+                ownerId: proj.ownerId,
+                team: proj.team,
+                x: proj.x,
+                y: proj.y,
+                radius: 165,
+                life: 2.4,
+                maxLife: 2.4,
+                color: "#818CF8"
+              });
+            }
             if (proj.weapon === 6 /* PAINT_CANNON */ || proj.isSpecial && proj.weapon === 2 /* BOUNCE_HAMMER */) {
               this.triggerInkExplosion(proj.x, proj.y, proj.team, 130, 740, proj.damage * 0.65, proj.ownerId);
             } else {
@@ -2287,7 +3934,13 @@ var PaintPhysicsWorld = class {
         }
       }
       if (proj.x < 20 || proj.x > WORLD_WIDTH - 20 || proj.y < 20 || proj.y > WORLD_HEIGHT - 20) {
-        remove = true;
+        if ((proj.bouncesLeft ?? 0) > 0) {
+          proj.bouncesLeft = (proj.bouncesLeft ?? 1) - 1;
+          if (proj.x < 20 || proj.x > WORLD_WIDTH - 20) proj.vx = -proj.vx;
+          if (proj.y < 20 || proj.y > WORLD_HEIGHT - 20) proj.vy = -proj.vy;
+        } else {
+          remove = true;
+        }
       }
       if (remove) {
         this.projectiles.splice(i, 1);
@@ -2491,6 +4144,7 @@ var MSG_SNAPSHOT = 2;
 var MSG_INK_DELTA = 3;
 var MSG_PING = 4;
 var MSG_PONG = 5;
+var MSG_GIMMICK_SYNC = 6;
 function decodeInputPacket(buf) {
   if (buf.byteLength < 17) return null;
   const dv = new DataView(buf);
@@ -2508,6 +4162,7 @@ function encodeWorldSnapshot(tick, timeLeft, orangeDom, blueDom, domProgress, do
   let size = 1 + 4 + 2 + 2 + 2 + 1 + 1 + 1;
   for (const p of players) {
     size += 24;
+    if (p.ropeActive) size += 6;
     if (p.state === 2 /* RAGDOLL */) {
       size += MAX_RAGDOLL_NODES * 4;
     }
@@ -2532,7 +4187,7 @@ function encodeWorldSnapshot(tick, timeLeft, orangeDom, blueDom, domProgress, do
   dv.setUint8(off, players.length);
   off += 1;
   for (const p of players) {
-    const flags = p.state & 7 | (p.grounded ? 8 : 0) | (p.inkDive ? 16 : 0);
+    const flags = p.state & 7 | (p.grounded ? 8 : 0) | (p.inkDive ? 16 : 0) | (p.ropeActive ? 32 : 0) | (p.surfing ? 64 : 0) | (p.grabTargetId ? 128 : 0);
     dv.setUint8(off, p.slot);
     off += 1;
     dv.setUint8(off, flags);
@@ -2559,6 +4214,14 @@ function encodeWorldSnapshot(tick, timeLeft, orangeDom, blueDom, domProgress, do
     off += 1;
     dv.setUint16(off, 0, true);
     off += 2;
+    if (p.ropeActive) {
+      dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.ropeAnchorX * 10))), true);
+      off += 2;
+      dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.ropeAnchorY * 10))), true);
+      off += 2;
+      dv.setUint16(off, Math.max(0, Math.min(65535, Math.round(p.ropeLen * 10))), true);
+      off += 2;
+    }
     if (p.state === 2 /* RAGDOLL */) {
       for (let i = 0; i < MAX_RAGDOLL_NODES; i++) {
         const n = p.ragdollNodes[i];
@@ -2568,6 +4231,26 @@ function encodeWorldSnapshot(tick, timeLeft, orangeDom, blueDom, domProgress, do
         off += 2;
       }
     }
+  }
+  return buf;
+}
+function encodeGimmickStates(states) {
+  const capped = states.length > 64 ? states.slice(0, 64) : states;
+  const buf = new ArrayBuffer(2 + capped.length * 5);
+  const dv = new DataView(buf);
+  dv.setUint8(0, MSG_GIMMICK_SYNC);
+  dv.setUint8(1, capped.length);
+  let off = 2;
+  for (let i = 0; i < capped.length; i++) {
+    const s = capped[i];
+    dv.setUint8(off, i);
+    off += 1;
+    dv.setInt16(off, Math.max(-32767, Math.min(32767, Math.round(s.angle * 500))), true);
+    off += 2;
+    dv.setUint8(off, s.broken ? 1 : 0);
+    off += 1;
+    dv.setUint8(off, Math.max(0, Math.min(255, Math.round(s.compression * 255))));
+    off += 1;
   }
   return buf;
 }
@@ -2651,6 +4334,9 @@ var GameRoom = class {
       if (fullInk.length > 0) {
         client.ws.send(encodeInkDeltas(fullInk));
       }
+      if (this.world.gimmickStates.length > 0) {
+        client.ws.send(encodeGimmickStates(this.world.gimmickStates));
+      }
     }
   }
   removeClientHard(clientId) {
@@ -2690,8 +4376,8 @@ var GameRoom = class {
         slot: 10 + i,
         name: `CPU-${botIdx++}`,
         team,
-        weapon: (i * 2 + 1) % 8,
-        inkType: (i * 3 + 1) % 8,
+        weapon: (i * 2 + 1) % 16,
+        inkType: (i * 3 + 1) % 13,
         isBot: true,
         difficulty: this.config.botDifficulty,
         ready: true,
@@ -2771,6 +4457,7 @@ var GameRoom = class {
       );
       const dirty = this.world.flushDirtyCells();
       const inkBuf = dirty.length > 0 ? encodeInkDeltas(dirty) : null;
+      const gimmickBuf = this.world.gimmickStates.length > 0 && this.world.tick % 3 === 0 ? encodeGimmickStates(this.world.gimmickStates) : null;
       for (const c of this.clients.values()) {
         if (!c.ws || c.ws.readyState !== WebSocket.OPEN) continue;
         if (c.ws.bufferedAmount <= MAX_BUFFER_BYTES) {
@@ -2778,6 +4465,9 @@ var GameRoom = class {
         }
         if (inkBuf && c.ws.bufferedAmount <= MAX_BUFFER_BYTES * 2) {
           c.ws.send(inkBuf);
+        }
+        if (gimmickBuf && c.ws.bufferedAmount <= MAX_BUFFER_BYTES * 2) {
+          c.ws.send(gimmickBuf);
         }
       }
       void turf;
@@ -2824,7 +4514,7 @@ async function bootstrap() {
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
-      service: "PAINT PHYSICS v1.0",
+      service: "PAINT PHYSICS v1.1 PHYSICS UNLEASHED",
       rooms: rooms.size,
       clients: clientsByToken.size,
       uptime: Math.round(process.uptime())
@@ -2958,8 +4648,8 @@ async function bootstrap() {
         if (!meta) return;
         if (typeof msg.name === "string") meta.name = msg.name.trim().slice(0, 16) || meta.name;
         if (msg.team === 1 /* ORANGE */ || msg.team === 2 /* BLUE */) meta.team = msg.team;
-        if (typeof msg.weapon === "number" && msg.weapon >= 0 && msg.weapon <= 7) meta.weapon = msg.weapon;
-        if (typeof msg.inkType === "number" && msg.inkType >= 0 && msg.inkType <= 7) meta.inkType = msg.inkType;
+        if (typeof msg.weapon === "number" && msg.weapon >= 0 && msg.weapon <= 15) meta.weapon = msg.weapon;
+        if (typeof msg.inkType === "number" && msg.inkType >= 0 && msg.inkType <= 12) meta.inkType = msg.inkType;
         if (typeof msg.ready === "boolean") meta.ready = msg.ready;
         room.broadcastLobby();
         return;

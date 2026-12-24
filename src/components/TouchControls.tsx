@@ -2,12 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BTN_DASH,
   BTN_DIVE,
+  BTN_GRAB,
   BTN_HEAVY,
   BTN_JUMP,
   BTN_LIGHT,
+  BTN_REEL_IN,
+  BTN_REEL_OUT,
+  BTN_ROPE,
   BTN_SHOOT,
   BTN_SPECIAL,
+  BTN_SURF,
   BTN_TECH,
+  BTN_THROW,
   TouchControlConfig,
 } from '../shared/types';
 import { PaintGameEngine } from '../game/engine';
@@ -15,13 +21,30 @@ import { PaintGameEngine } from '../game/engine';
 interface TouchControlsProps {
   engine: PaintGameEngine;
   config: TouchControlConfig;
+  ropeActive?: boolean;
+  grabbingEnemy?: boolean;
+  surfing?: boolean;
+  grabCdRatio?: number;
 }
 
-export function TouchControls({ engine, config }: TouchControlsProps) {
+/**
+ * Ergonomic Twin-Stick Arena Layout (zero React re-renders during drag!)
+ * - Left: Large MOVE stick + Dash, Ink Dive, Rope (contextual Reel+/Reel-), Surf
+ * - Right: Large 360° AIM & AUTO-FIRE stick + JUMP, 攻撃, 特殊, 強, 受身, Grab/Throw
+ */
+export function TouchControls({
+  engine,
+  config,
+  ropeActive = false,
+  grabbingEnemy = false,
+  surfing = false,
+  grabCdRatio = 0,
+}: TouchControlsProps) {
   const [isTouchDevice, setIsTouchDevice] = useState(false);
 
-  // Use refs for ZERO-React-render 60/120Hz virtual stick tracking on iPad!
+  const moveRingRef = useRef<HTMLDivElement>(null);
   const moveKnobRef = useRef<HTMLDivElement>(null);
+  const aimRingRef = useRef<HTMLDivElement>(null);
   const aimKnobRef = useRef<HTMLDivElement>(null);
   const movePtrId = useRef<number | null>(null);
   const aimPtrId = useRef<number | null>(null);
@@ -38,7 +61,6 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     setIsTouchDevice(detected);
   }, []);
 
-  // Ensure stuck buttons are cleared on unmount
   useEffect(() => {
     return () => {
       engine.touchMoveX = 0;
@@ -63,6 +85,7 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     engine.audio.unlock();
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
     activeButtons.current.set(e.pointerId, bit);
+    e.currentTarget.style.transform = 'scale(0.91)';
     syncButtons();
   };
 
@@ -70,6 +93,7 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     e.preventDefault();
     e.stopPropagation();
     activeButtons.current.delete(e.pointerId);
+    e.currentTarget.style.transform = '';
     syncButtons();
   };
 
@@ -82,18 +106,20 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
     const rect = e.currentTarget.getBoundingClientRect();
     moveOrigin.current = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    if (moveRingRef.current) moveRingRef.current.style.borderColor = 'rgba(255,255,255,0.75)';
     updateMove(e.clientX, e.clientY);
   };
 
   const updateMove = (cx: number, cy: number) => {
-    const maxR = 46 * config.scale;
+    const maxR = 54 * config.scale;
     const dx = cx - moveOrigin.current.x;
     const dy = cy - moveOrigin.current.y;
     const dist = Math.hypot(dx, dy);
+    const deadzone = 6;
     const clamped = Math.min(maxR, dist);
     const ang = Math.atan2(dy, dx);
-    const kx = Math.cos(ang) * clamped;
-    const ky = Math.sin(ang) * clamped;
+    const kx = dist < deadzone ? 0 : Math.cos(ang) * clamped;
+    const ky = dist < deadzone ? 0 : Math.sin(ang) * clamped;
     engine.touchMoveX = maxR > 0 ? Math.max(-1, Math.min(1, kx / maxR)) : 0;
     engine.touchMoveY = maxR > 0 ? Math.max(-1, Math.min(1, ky / maxR)) : 0;
     if (moveKnobRef.current) {
@@ -113,6 +139,7 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     movePtrId.current = null;
     engine.touchMoveX = 0;
     engine.touchMoveY = 0;
+    if (moveRingRef.current) moveRingRef.current.style.borderColor = 'rgba(255,255,255,0.28)';
     if (moveKnobRef.current) moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
   };
 
@@ -127,16 +154,17 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     aimOrigin.current = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
     engine.touchAimActive = true;
     activeButtons.current.set(e.pointerId, BTN_SHOOT);
+    if (aimRingRef.current) aimRingRef.current.style.borderColor = 'rgba(255,133,102,0.95)';
     syncButtons();
     updateAim(e.clientX, e.clientY);
   };
 
   const updateAim = (cx: number, cy: number) => {
-    const maxR = 40 * config.scale;
+    const maxR = 54 * config.scale;
     const dx = cx - aimOrigin.current.x;
     const dy = cy - aimOrigin.current.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 6) {
+    if (dist > 8) {
       engine.touchAimAngle = Math.atan2(dy, dx);
     }
     const clamped = Math.min(maxR, dist);
@@ -160,142 +188,290 @@ export function TouchControls({ engine, config }: TouchControlsProps) {
     aimPtrId.current = null;
     engine.touchAimActive = false;
     activeButtons.current.delete(e.pointerId);
+    if (aimRingRef.current) aimRingRef.current.style.borderColor = 'rgba(255,133,102,0.55)';
     syncButtons();
     if (aimKnobRef.current) aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
   };
 
-  const sz = Math.round(52 * config.scale);
-  const stickSz = Math.round(126 * config.scale);
-  const bottomPx = Math.max(16, 26 - config.offsetY);
-  const edgePx = Math.max(12, 22 + config.spreadX * 0.5);
+  const stickSz = Math.round(142 * config.scale);
+  const btnSz = Math.round(54 * config.scale);
+  const bottomPx = Math.max(18, 28 - config.offsetY);
+  const edgePx = Math.max(14, 24 + config.spreadX * 0.5);
 
-  const actionBtnClass =
-    'game-playfield-lock rounded-full font-display font-bold text-white border border-white/30 active:scale-95 flex items-center justify-center select-none will-change-transform';
+  const btnBase =
+    'game-playfield-lock pointer-events-auto rounded-full font-display font-bold text-white border border-white/30 flex items-center justify-center select-none will-change-transform shadow-[0_4px_14px_rgba(0,0,0,0.35)] transition-transform duration-75';
 
   return (
     <div
       className="fixed inset-0 z-25 pointer-events-none safe-area-inset game-playfield-lock"
       style={{ opacity: config.opacity }}
     >
-      {/* LEFT: Virtual Movement Stick + Dive/Dash */}
+      {/* LEFT THUMB ZONE: Ergonomic MOVE Stick + compact utility arc */}
       <div
-        className="absolute flex items-end gap-3 pointer-events-none"
-        style={{ left: `${edgePx}px`, bottom: `${bottomPx}px` }}
+        className="absolute pointer-events-none"
+        style={{
+          left: `${edgePx}px`,
+          bottom: `${bottomPx}px`,
+          width: stickSz + btnSz * 2 + 24,
+          height: stickSz + btnSz * 2 + 12,
+        }}
       >
+        {/* Contextual Rope Reel controls when attached */}
+        {ropeActive && (
+          <>
+            <button
+              onPointerDown={handleBtnDown(BTN_REEL_IN)}
+              onPointerUp={handleBtnUp}
+              onPointerCancel={handleBtnUp}
+              className={`${btnBase} absolute bg-[#0284C7]/90`}
+              style={{
+                width: Math.round(btnSz * 0.9),
+                height: Math.round(btnSz * 0.9),
+                left: Math.round(stickSz * 0.04),
+                top: 0,
+                fontSize: Math.round(10 * config.scale),
+              }}
+            >
+              REEL+
+            </button>
+            <button
+              onPointerDown={handleBtnDown(BTN_REEL_OUT)}
+              onPointerUp={handleBtnUp}
+              onPointerCancel={handleBtnUp}
+              className={`${btnBase} absolute bg-[#0369A1]/90`}
+              style={{
+                width: Math.round(btnSz * 0.9),
+                height: Math.round(btnSz * 0.9),
+                left: Math.round(stickSz * 0.04) + Math.round(btnSz * 0.98),
+                top: 0,
+                fontSize: Math.round(10 * config.scale),
+              }}
+            >
+              REEL-
+            </button>
+          </>
+        )}
+
+        {/* Dash button (upper-right of move stick) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_DASH)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#0EA5E9]/82`}
+          style={{
+            width: btnSz,
+            height: btnSz,
+            left: Math.round(stickSz * 0.72),
+            bottom: Math.round(stickSz * 0.94),
+            fontSize: Math.round(13 * config.scale),
+          }}
+        >
+          DASH
+        </button>
+
+        {/* Ink Dive button (above move stick) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_DIVE)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#1E293B]/85`}
+          style={{
+            width: Math.round(btnSz * 0.92),
+            height: Math.round(btnSz * 0.92),
+            left: Math.round(stickSz * 0.08),
+            bottom: Math.round(stickSz * 0.98),
+            fontSize: Math.round(12 * config.scale),
+          }}
+        >
+          潜伏
+        </button>
+
+        {/* Rope Shoot / Release button (beside move stick upper-right) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_ROPE)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute ${ropeActive ? 'bg-[#38BDF8]/92 text-slate-950' : 'bg-[#0891B2]/86'}`}
+          style={{
+            width: Math.round(btnSz * 0.92),
+            height: Math.round(btnSz * 0.92),
+            left: stickSz + 10,
+            bottom: Math.round(stickSz * 0.42),
+            fontSize: Math.round(11 * config.scale),
+          }}
+        >
+          ROPE
+        </button>
+
+        {/* Ink Surf button (tucked beside move stick base) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_SURF)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute ${surfing ? 'bg-[#10B981]/95' : 'bg-[#0F766E]/86'}`}
+          style={{
+            width: Math.round(btnSz * 0.9),
+            height: Math.round(btnSz * 0.9),
+            left: stickSz + 10,
+            bottom: 2,
+            fontSize: Math.round(11 * config.scale),
+          }}
+        >
+          SURF
+        </button>
+
+        {/* Large MOVE Stick */}
         <div
+          ref={moveRingRef}
           onPointerDown={handleMoveDown}
           onPointerMove={handleMoveMove}
           onPointerUp={handleMoveUp}
           onPointerCancel={handleMoveUp}
-          className="game-playfield-lock pointer-events-auto rounded-full bg-[#0F1419]/55 border-2 border-white/25 relative flex items-center justify-center"
+          className="game-playfield-lock pointer-events-auto absolute bottom-0 left-0 rounded-full bg-[#0F1419]/52 border-2 border-white/28 flex items-center justify-center"
           style={{ width: stickSz, height: stickSz }}
         >
+          {/* Crosshair direction ticks */}
+          <div className="absolute inset-3 rounded-full border border-dashed border-white/15 pointer-events-none" />
+          <span className="absolute bottom-2 text-[10px] font-mono-tabular font-bold tracking-widest text-white/55 pointer-events-none">MOVE</span>
           <div
             ref={moveKnobRef}
-            className="rounded-full bg-white/80 shadow-md pointer-events-none will-change-transform"
+            className="rounded-full bg-white/85 border-2 border-slate-900/50 shadow-lg pointer-events-none will-change-transform"
             style={{ width: Math.round(stickSz * 0.42), height: Math.round(stickSz * 0.42) }}
           />
         </div>
-
-        <div className="flex flex-col gap-2 pointer-events-none mb-1">
-          <button
-            onPointerDown={handleBtnDown(BTN_DIVE)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#0F1419]/75`}
-            style={{ width: Math.round(sz * 0.88), height: Math.round(sz * 0.88), fontSize: Math.round(12 * config.scale) }}
-          >
-            潜伏
-          </button>
-          <button
-            onPointerDown={handleBtnDown(BTN_DASH)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#0EA5E9]/80`}
-            style={{ width: Math.round(sz * 0.88), height: Math.round(sz * 0.88), fontSize: Math.round(12 * config.scale) }}
-          >
-            DASH
-          </button>
-        </div>
       </div>
 
-      {/* RIGHT: Aim Stick (hold = shoot!) + Action Cluster */}
+      {/* RIGHT THUMB ZONE: Large Twin-Stick AIM/FIRE + 4-Button Arc */}
       <div
-        className="absolute flex items-end gap-3 pointer-events-none"
-        style={{ right: `${edgePx}px`, bottom: `${bottomPx}px` }}
+        className="absolute pointer-events-none"
+        style={{ right: `${edgePx}px`, bottom: `${bottomPx}px`, width: stickSz + btnSz * 2 + 12, height: stickSz + btnSz + 18 }}
       >
-        <div className="grid grid-cols-3 gap-2 items-center pointer-events-none">
-          <button
-            onPointerDown={handleBtnDown(BTN_TECH)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#0F1419]/78`}
-            style={{ width: sz, height: sz, fontSize: Math.round(12 * config.scale) }}
-          >
-            受け身
-          </button>
-          <button
-            onPointerDown={handleBtnDown(BTN_SPECIAL)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#A855F7]/85`}
-            style={{ width: sz, height: sz, fontSize: Math.round(12 * config.scale) }}
-          >
-            特殊
-          </button>
-          <button
-            onPointerDown={handleBtnDown(BTN_JUMP)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#10B981]/88`}
-            style={{ width: Math.round(sz * 1.12), height: Math.round(sz * 1.12), fontSize: Math.round(14 * config.scale) }}
-          >
-            JUMP
-          </button>
+        {/* JUMP (top-right, largest button) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_JUMP)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#10B981]/88`}
+          style={{
+            width: Math.round(btnSz * 1.18),
+            height: Math.round(btnSz * 1.18),
+            right: Math.round(stickSz * 0.08),
+            top: 0,
+            fontSize: Math.round(15 * config.scale),
+          }}
+        >
+          JUMP
+        </button>
 
-          <button
-            onPointerDown={handleBtnDown(BTN_HEAVY)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#F59E0B]/88`}
-            style={{ width: sz, height: sz, fontSize: Math.round(13 * config.scale) }}
-          >
-            強
-          </button>
-          <button
-            onPointerDown={handleBtnDown(BTN_LIGHT)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#0066FF]/88`}
-            style={{ width: sz, height: sz, fontSize: Math.round(13 * config.scale) }}
-          >
-            攻撃
-          </button>
-          <button
-            onPointerDown={handleBtnDown(BTN_SHOOT)}
-            onPointerUp={handleBtnUp}
-            onPointerCancel={handleBtnUp}
-            className={`${actionBtnClass} pointer-events-auto bg-[#FF4D2A]/90`}
-            style={{ width: Math.round(sz * 1.12), height: Math.round(sz * 1.12), fontSize: Math.round(14 * config.scale) }}
-          >
-            射撃
-          </button>
-        </div>
+        {/* 攻撃 Melee (upper-left arc) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_LIGHT)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#0066FF]/88`}
+          style={{
+            width: btnSz,
+            height: btnSz,
+            right: Math.round(stickSz * 0.88),
+            top: Math.round(btnSz * 0.16),
+            fontSize: Math.round(13 * config.scale),
+          }}
+        >
+          攻撃
+        </button>
 
-        {/* Dedicated Aim & Auto-Fire Stick */}
+        {/* 特殊 Special (left-mid arc) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_SPECIAL)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#A855F7]/85`}
+          style={{
+            width: btnSz,
+            height: btnSz,
+            right: stickSz + 14,
+            bottom: Math.round(stickSz * 0.42),
+            fontSize: Math.round(13 * config.scale),
+          }}
+        >
+          特殊
+        </button>
+
+        {/* 受け身 Tech & Heavy combined comfortably (lower-left arc) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_HEAVY)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#F59E0B]/88`}
+          style={{
+            width: Math.round(btnSz * 0.94),
+            height: Math.round(btnSz * 0.94),
+            right: stickSz + btnSz + 8,
+            bottom: Math.round(btnSz * 0.18),
+            fontSize: Math.round(13 * config.scale),
+          }}
+        >
+          強
+        </button>
+
+        {/* Contextual Grab / Throw button */}
+        <button
+          onPointerDown={handleBtnDown(grabbingEnemy ? BTN_THROW : BTN_GRAB)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute overflow-hidden ${
+            grabbingEnemy ? 'bg-[#EA580C]/95 border-[#FEF08A]' : 'bg-[#B45309]/85'
+          }`}
+          style={{
+            width: Math.round(btnSz * 0.92),
+            height: Math.round(btnSz * 0.92),
+            right: stickSz + btnSz + 8,
+            bottom: Math.round(stickSz * 0.56),
+            fontSize: Math.round(11 * config.scale),
+          }}
+        >
+          {!grabbingEnemy && grabCdRatio > 0 && (
+            <div
+              className="absolute inset-x-0 bottom-0 bg-black/60 pointer-events-none"
+              style={{ height: `${grabCdRatio * 100}%` }}
+            />
+          )}
+          <span className="relative">{grabbingEnemy ? 'THROW' : 'GRAB'}</span>
+        </button>
+
+        {/* Tech Recovery (tucked right beside aim stick base) */}
+        <button
+          onPointerDown={handleBtnDown(BTN_TECH)}
+          onPointerUp={handleBtnUp}
+          onPointerCancel={handleBtnUp}
+          className={`${btnBase} absolute bg-[#0F1419]/84`}
+          style={{
+            width: Math.round(btnSz * 0.88),
+            height: Math.round(btnSz * 0.88),
+            right: stickSz + 14,
+            bottom: 2,
+            fontSize: Math.round(11 * config.scale),
+          }}
+        >
+          受身
+        </button>
+
+        {/* Large 360° AIM & AUTO-FIRE Stick */}
         <div
+          ref={aimRingRef}
           onPointerDown={handleAimDown}
           onPointerMove={handleAimMove}
           onPointerUp={handleAimUp}
           onPointerCancel={handleAimUp}
-          className="game-playfield-lock pointer-events-auto rounded-full bg-[#FF4D2A]/25 border-2 border-[#FF8566]/60 relative flex items-center justify-center"
-          style={{ width: Math.round(stickSz * 0.86), height: Math.round(stickSz * 0.86) }}
+          className="game-playfield-lock pointer-events-auto absolute bottom-0 right-0 rounded-full bg-[#FF4D2A]/24 border-2 border-[#FF8566]/55 flex items-center justify-center"
+          style={{ width: stickSz, height: stickSz }}
         >
-          <span className="absolute top-1.5 text-[9px] font-mono-tabular text-white/75 pointer-events-none">AIM</span>
+          <div className="absolute inset-3 rounded-full border border-dashed border-[#FF8566]/35 pointer-events-none" />
+          <span className="absolute bottom-2 text-[10px] font-mono-tabular font-bold tracking-widest text-white/70 pointer-events-none">AIM · FIRE</span>
           <div
             ref={aimKnobRef}
-            className="rounded-full bg-[#FF4D2A]/90 border border-white/70 pointer-events-none will-change-transform"
-            style={{ width: Math.round(stickSz * 0.34), height: Math.round(stickSz * 0.34) }}
+            className="rounded-full bg-[#FF4D2A]/92 border-2 border-white/80 shadow-lg pointer-events-none will-change-transform"
+            style={{ width: Math.round(stickSz * 0.40), height: Math.round(stickSz * 0.40) }}
           />
         </div>
       </div>

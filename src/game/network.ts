@@ -8,12 +8,15 @@ import {
   SimEvent,
 } from '../shared/types';
 import {
+  decodeGimmickStates,
   decodeInkDeltas,
   decodePong,
   decodeWorldSnapshot,
+  DecodedGimmickState,
   DecodedWorldSnapshot,
   encodeInputPacket,
   encodePing,
+  MSG_GIMMICK_SYNC,
   MSG_INK_DELTA,
   MSG_PONG,
   MSG_SNAPSHOT,
@@ -29,6 +32,7 @@ export interface NetworkCallbacks {
   onMatchStart: (config: RoomConfig, members: LobbyMember[], countdown: number) => void;
   onSnapshot: (snap: DecodedWorldSnapshot) => void;
   onInkDeltas: (deltas: DirtyCellRecord[]) => void;
+  onGimmickSync?: (states: DecodedGimmickState[]) => void;
   onEvents: (events: SimEvent[]) => void;
   onMatchEnd: (summary: MatchSummary) => void;
   onError: (msg: string) => void;
@@ -224,6 +228,13 @@ export class GameNetworkClient {
       const deltas = decodeInkDeltas(buf);
       if (deltas.length > 0) {
         this.cb.onInkDeltas(deltas);
+      }
+      return;
+    }
+    if (type === MSG_GIMMICK_SYNC) {
+      const states = decodeGimmickStates(buf);
+      if (states.length > 0 && this.cb.onGimmickSync) {
+        this.cb.onGimmickSync(states);
       }
     }
   }

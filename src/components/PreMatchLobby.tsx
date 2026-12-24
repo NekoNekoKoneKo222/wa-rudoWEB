@@ -264,7 +264,7 @@ export function PreMatchLobby({
 
             {/* Map Selector */}
             <div className="p-4 bg-[#171C23] border border-white/10 rounded-xl">
-              <div className="text-xs font-mono-tabular text-slate-400 mb-3">ARENA MAP · 全6種</div>
+              <div className="text-xs font-mono-tabular text-slate-400 mb-3">ARENA MAP · 全10種</div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 {MAP_LIST.map(mp => (
                   <button
@@ -289,7 +289,7 @@ export function PreMatchLobby({
 
             {/* Weapon Selector */}
             <div className="p-4 bg-[#171C23] border border-white/10 rounded-xl">
-              <div className="text-xs font-mono-tabular text-slate-400 mb-3">WEAPON · 全8種</div>
+              <div className="text-xs font-mono-tabular text-slate-400 mb-3">WEAPON · 全16種</div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {WEAPONS.map(w => (
                   <button
@@ -312,7 +312,7 @@ export function PreMatchLobby({
 
             {/* Ink Physics Module */}
             <div className="p-4 bg-[#171C23] border border-white/10 rounded-xl">
-              <div className="text-xs font-mono-tabular text-slate-400 mb-3">INK PHYSICS MODULE · 全8種</div>
+              <div className="text-xs font-mono-tabular text-slate-400 mb-3">INK PHYSICS MODULE · 全13種</div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {INK_LIST.map(ink => (
                   <button

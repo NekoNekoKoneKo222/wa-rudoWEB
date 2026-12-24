@@ -1,11 +1,12 @@
 import { ScreenId } from '../shared/types';
-import { Crosshair, Play, Settings, Swords, Wifi } from 'lucide-react';
+import { BookOpen, Crosshair, Play, Settings, Swords, Wifi } from 'lucide-react';
 
 interface TitleScreenProps {
   onPlayLocal: () => void;
   onPlayOnline: () => void;
   onTraining: () => void;
   onWeapons: () => void;
+  onGuide: () => void;
   onSettings: () => void;
   screen: ScreenId;
 }
@@ -15,6 +16,7 @@ export function TitleScreen({
   onPlayOnline,
   onTraining,
   onWeapons,
+  onGuide,
   onSettings,
 }: TitleScreenProps) {
   return (
@@ -22,7 +24,7 @@ export function TitleScreen({
       {/* Subtle Top Strip */}
       <div className="flex items-center justify-between gap-4">
         <div className="font-mono-tabular text-xs font-medium tracking-[0.16em] text-slate-300 whitespace-nowrap">
-          PAINT PHYSICS <span className="mx-2 text-slate-500">·</span> v1.0 FLUID IMPACT
+          PAINT PHYSICS <span className="mx-2 text-slate-500">·</span> v1.1 PHYSICS UNLEASHED
         </div>
         <button
           onClick={onSettings}
@@ -43,7 +45,7 @@ export function TitleScreen({
           <span className="text-[#FF4D2A]">PHYSICS</span>
         </h1>
         <p className="mt-4 text-sm md:text-base text-slate-200 max-w-md leading-relaxed">
-          飛散・滴下・流動する8種類の物理インクと、10関節ラグドールコンボ。サーバー権威型60Hz同期による超低遅延オンライン対戦。
+          13種類の物理インクと8種の混合反応、16武器、インクロープ・サーフィン・ラグドール掴み投げを備えた60Hzオンライン対戦アリーナ。
         </p>
 
         {/* Primary Action Stack */}
@@ -80,18 +82,25 @@ export function TitleScreen({
             <Swords className="w-4 h-4 text-[#F59E0B]" />
             WEAPONS
           </button>
+          <button
+            onClick={onGuide}
+            className="flex items-center gap-2 px-5 py-2.5 bg-[#1B222C]/92 hover:bg-[#26303E] border border-white/15 text-slate-100 font-display font-bold text-base tracking-wider rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <BookOpen className="w-4 h-4 text-[#10B981]" />
+            GUIDE
+          </button>
         </div>
       </div>
 
       {/* Minimal Bottom Metadata Line */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 font-mono-tabular">
-        <span>8 WEAPONS</span>
+        <span>16 WEAPONS</span>
         <span className="text-slate-500">·</span>
-        <span>8 INK PHYSICS</span>
+        <span>13 INKS</span>
         <span className="text-slate-500">·</span>
         <span>4 MODES</span>
         <span className="text-slate-500">·</span>
-        <span>6 MAPS</span>
+        <span>10 MAPS</span>
         <span className="text-slate-500">·</span>
         <span>PC / iPad / Mobile</span>
       </div>
