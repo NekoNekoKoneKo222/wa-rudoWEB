@@ -1,79 +1,47 @@
 @import "tailwindcss";
 
 @layer base {
-  :root {
-    --font-display: 'Barlow Condensed', sans-serif;
-    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  }
-
-  html, body, #root {
-    width: 100%;
-    height: 100%;
-    height: 100dvh;
+  html,
+  body {
+    font-family: 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+    background-color: #16181c;
+    color: #f3f4f6;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    font-family: var(--font-body);
-    background-color: #11151A;
-    color: #F1F5F9;
-    /* Prevent iPad/iOS double-tap zoom globally on controls while keeping smooth scrolling on scrollable panes */
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  button, a, [role="button"], input, select {
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
   }
 }
 
 .font-display {
-  font-family: var(--font-display);
+  font-family: 'Chakra Petch', 'Noto Sans JP', sans-serif;
 }
 
-.font-mono-tabular {
-  font-family: var(--font-mono);
+.font-mono-num {
+  font-family: 'IBM Plex Mono', monospace;
   font-variant-numeric: tabular-nums;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* Pixel-perfect canvas scaling */
+.pixelated-canvas {
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
-/* Smooth momentum scrolling container for iPad / iPhone / Android menus (Lobby, Weapons, Settings, Results) */
-.ipad-scroll {
-  overflow-y: auto;
-  overflow-x: hidden;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
-  touch-action: pan-y;
-}
-
-/* Scoped exclusively to the active game canvas & virtual touch sticks */
-.game-playfield-lock {
+/* Scoped game-pad touch protection (preserves normal accessibility outside the game shell) */
+.handheld-play-surface {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior: none;
 }
 
-.safe-area-inset {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
-}
-
-input[type="range"] {
-  accent-color: #FF4D2A;
-  touch-action: pan-x;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-pulse, .animate-bounce, .animate-spin {
-    animation: none !important;
-  }
+.handheld-btn {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }

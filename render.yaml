@@ -1,14 +1,11 @@
 services:
   - type: web
-    name: paint-physics
-    env: node
+    name: rom-mix
+    runtime: node
     plan: free
-    buildCommand: npm install --include=dev && npm run build
+    buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
-    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
-      - key: NODE_VERSION
-        value: 22.14.0

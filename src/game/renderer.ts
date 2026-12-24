@@ -1,1049 +1,1196 @@
+import { formatActionShort } from './fusion';
+import { GAME_ROMS, GAME_ROM_MAP } from './gameRoms';
+import { MAP_BY_ID } from './maps';
+import { formatModeHudStat, renderModeWorld } from './modeRenderers';
+import { LCD_PALETTES } from './palettes';
+import { drawPixelText, measurePixelText } from './pixelFont';
+import { ROM_MAP, ROM_MODULES } from './roms';
 import {
-  AttackKind,
-  FloatingCallout,
-  INK_TYPES,
-  InkParticle,
-  InkType,
-  MapId,
-  PlayerSim,
+  ARENA_H,
+  ARENA_W,
+  GameRomId,
+  GameSelectMode,
+  GameSnapshot,
+  GRID_COLS,
+  GRID_ROWS,
+  HUD_TOP_H,
+  PaletteId,
   PlayerState,
-  QualityPreset,
-  RN_HEAD,
-  RN_L_ELBOW,
-  RN_L_FOOT,
-  RN_L_HAND,
-  RN_L_KNEE,
-  RN_PELVIS,
-  RN_R_ELBOW,
-  RN_R_HAND,
-  RN_R_KNEE,
-  RN_TORSO,
-  SurfaceFace,
-  Team,
-  TEAM_COLORS,
-  WeaponId,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
-} from '../shared/types';
-import { PaintPhysicsWorld } from '../shared/physics';
+  RomId,
+  SCREEN_H,
+  SCREEN_W,
+  TILE_SIZE,
+} from './types';
 
-export class PaintRenderer {
-  private particles: InkParticle[] = [];
-  private particleCursor = 0;
-  private callouts: FloatingCallout[] = [];
-  private nextCalloutId = 1;
-  private shakeX = 0;
-  private shakeY = 0;
-  private shakePower = 0;
-  private cachedBgMap: MapId | null = null;
-  private cachedBgCanvas: HTMLCanvasElement | null = null;
-  private explosions: Array<{ x: number; y: number; r: number; maxR: number; team: Team; life: number }> = [];
+export interface LcdMenuState {
+  screen:
+    | 'BOOT'
+    | 'TITLE'
+    | 'CPU_SETUP'
+    | 'LOCAL_SETUP'
+    | 'LINK_MENU'
+    | 'GAME_SELECT'
+    | 'ROM_SELECT'
+    | 'FUSION'
+    | 'COUNTDOWN'
+    | 'BATTLE'
+    | 'ROUND_RESULT'
+    | 'ROM_CHANGE'
+    | 'MATCH_RESULT'
+    | 'ROM_LAB_SETUP'
+    | 'GENRE_FUSION'
+    | 'ROM_LIBRARY'
+    | 'GAME_LIBRARY'
+    | 'SETTINGS';
+  bootProgress: number; // 0..1
+  cursor: number;
+  subCursor: number;
+  titleItems: string[];
+  gameCursor: number;
+  selectedGameRom: GameRomId;
+  gameSelectMode: GameSelectMode;
+  gameVotes: [GameRomId | null, GameRomId | null];
+  romCursor: number;
+  selectedSlot1: RomId | null;
+  selectedSlot2: RomId | null;
+  slot1Locked: boolean;
+  slot2Locked: boolean;
+  countdownNum: number;
+  fusionProgress: number; // 0..1
+  fusionGeneratedTitle?: string;
+  fusionVictoryText?: string;
+  romChangeTimer: number;
+  romChangeTargetPlayer: 0 | 1 | 'BOTH' | null;
+  isLocalSplitMode: boolean;
+  viewerId: 0 | 1; // 0 in CPU/Online P1/Lab, 1 in Online P2
+  showHitboxes: boolean;
+  showMonsterPath?: boolean;
+  networkStatusLabel?: string;
+  pingMs?: number;
+  reconnecting?: boolean;
+  roomCode?: string;
+  statusBanner?: string;
+}
 
-  constructor() {
-    // Pre-allocate object pool of 450 ink particles to eliminate GC stalls
-    for (let i = 0; i < 450; i++) {
-      this.particles.push({
-        active: false, x: 0, y: 0, vx: 0, vy: 0, size: 4,
-        team: Team.ORANGE, inkType: InkType.NORMAL, inkAmount: 1,
-        life: 0, maxLife: 1, gravityScale: 1, drip: false, visualOnly: true,
-      });
-    }
+const SKI_COURSE_LEN = 960;
+const SKI_FINISH_Y = 910;
+const CLIMB_TOWER_H = 440;
+const CLIMB_SUMMIT_Y = 26;
+
+export class PixelRenderer {
+  private buffer = new Uint8Array(SCREEN_W * SCREEN_H);
+  private prevBuffer = new Uint8Array(SCREEN_W * SCREEN_H);
+  private hasPrev = false;
+  private imageData: ImageData | null = null;
+
+  public clear(tone: 0 | 1 | 2 | 3 = 0): void {
+    this.buffer.fill(tone);
   }
 
-  getActiveParticleCount(): number {
-    let count = 0;
-    for (let i = 0; i < this.particles.length; i++) if (this.particles[i].active) count++;
-    return count;
-  }
+  public setPixel = (x: number, y: number, tone: 0 | 1 | 2 | 3): void => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    if (ix < 0 || ix >= SCREEN_W || iy < 0 || iy >= SCREEN_H) return;
+    this.buffer[iy * SCREEN_W + ix] = tone;
+  };
 
-  addShake(power: number, preset: QualityPreset): void {
-    this.shakePower = Math.min(24, Math.max(this.shakePower, power * preset.shakeMult));
-  }
-
-  spawnSplash(x: number, y: number, team: Team, inkType: InkType, count: number, preset: QualityPreset, drip = false): void {
-    const budget = Math.max(1, Math.round(count * preset.effectsMult));
-    const maxActive = preset.maxParticles;
-    let activeNow = this.getActiveParticleCount();
-
-    for (let i = 0; i < budget; i++) {
-      if (activeNow >= maxActive) break;
-      const p = this.particles[this.particleCursor];
-      this.particleCursor = (this.particleCursor + 1) % this.particles.length;
-      const ang = drip ? (Math.PI * 0.5 + (Math.random() - 0.5) * 0.3) : Math.random() * Math.PI * 2;
-      const spd = drip ? (30 + Math.random() * 80) : (120 + Math.random() * 340);
-      p.active = true;
-      p.x = x + (Math.random() - 0.5) * 14;
-      p.y = y + (Math.random() - 0.5) * 14;
-      p.vx = Math.cos(ang) * spd;
-      p.vy = drip ? Math.abs(Math.sin(ang) * spd) : Math.sin(ang) * spd - 120;
-      p.size = drip ? (4 + Math.random() * 4) : (3 + Math.random() * 8);
-      p.team = team;
-      p.inkType = inkType;
-      p.inkAmount = 0.5 + Math.random() * 0.5;
-      p.maxLife = drip ? 0.85 : (0.35 + Math.random() * 0.5);
-      p.life = p.maxLife;
-      p.gravityScale = inkType === InkType.GRAVITY ? 0.3 : 1.1;
-      p.drip = drip;
-      p.visualOnly = true;
-      activeNow++;
-    }
-  }
-
-  spawnExplosion(x: number, y: number, radius: number, team: Team, inkType: InkType, preset: QualityPreset): void {
-    this.explosions.push({ x, y, r: 16, maxR: radius, team, life: 0.34 });
-    this.spawnSplash(x, y, team, inkType, 26, preset);
-    this.addShake(14, preset);
-  }
-
-  spawnCallout(x: number, y: number, text: string, color: string, size = 24, subText?: string): void {
-    this.callouts.push({
-      id: this.nextCalloutId++,
-      x, y, vy: -75, text, subText, color, size, life: 0.9, maxLife: 0.9,
-    });
-    if (this.callouts.length > 24) this.callouts.shift();
-  }
-
-  updateEffects(dt: number): void {
-    // Decay screen shake
-    if (this.shakePower > 0.2) {
-      this.shakeX = (Math.random() - 0.5) * 2 * this.shakePower;
-      this.shakeY = (Math.random() - 0.5) * 2 * this.shakePower;
-      this.shakePower *= Math.exp(-16 * dt);
-    } else {
-      this.shakeX = 0;
-      this.shakeY = 0;
-      this.shakePower = 0;
-    }
-
-    for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.active = false;
-        continue;
-      }
-      p.vy += 1200 * p.gravityScale * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (p.x < 48 || p.x > WORLD_WIDTH - 48 || p.y < 48 || p.y > WORLD_HEIGHT - 48) {
-        p.active = false;
+  public fillRect(x: number, y: number, w: number, h: number, tone: 0 | 1 | 2 | 3): void {
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(SCREEN_W, Math.floor(x + w));
+    const y1 = Math.min(SCREEN_H, Math.floor(y + h));
+    for (let py = y0; py < y1; py++) {
+      const rowOffset = py * SCREEN_W;
+      for (let px = x0; px < x1; px++) {
+        this.buffer[rowOffset + px] = tone;
       }
     }
+  }
 
-    for (let i = this.explosions.length - 1; i >= 0; i--) {
-      const ex = this.explosions[i];
-      ex.life -= dt;
-      ex.r += (ex.maxR - ex.r) * 14 * dt;
-      if (ex.life <= 0) this.explosions.splice(i, 1);
-    }
+  public strokeRect(x: number, y: number, w: number, h: number, tone: 0 | 1 | 2 | 3): void {
+    this.fillRect(x, y, w, 1, tone);
+    this.fillRect(x, y + h - 1, w, 1, tone);
+    this.fillRect(x, y, 1, h, tone);
+    this.fillRect(x + w - 1, y, 1, h, tone);
+  }
 
-    for (let i = this.callouts.length - 1; i >= 0; i--) {
-      const c = this.callouts[i];
-      c.life -= dt;
-      c.y += c.vy * dt;
-      c.vy *= Math.exp(-2.8 * dt);
-      if (c.life <= 0) this.callouts.splice(i, 1);
+  public drawIcon(bitmap: number[], x: number, y: number, tone: 0 | 1 | 2 | 3): void {
+    for (let r = 0; r < bitmap.length; r++) {
+      const row = bitmap[r];
+      for (let c = 0; c < 8; c++) {
+        if ((row >> (7 - c)) & 1) {
+          this.setPixel(x + c, y + r, tone);
+        }
+      }
     }
   }
 
-  private ensureBackground(world: PaintPhysicsWorld, bgDetail: boolean): HTMLCanvasElement {
-    if (this.cachedBgCanvas && this.cachedBgMap === world.mapId) {
-      return this.cachedBgCanvas;
-    }
-    const c = document.createElement('canvas');
-    c.width = WORLD_WIDTH;
-    c.height = WORLD_HEIGHT;
-    const g = c.getContext('2d')!;
-    const m = world.map;
-
-    // Industrial daylight or gravity-chamber gradient backdrop
-    const grad = g.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-    grad.addColorStop(0, m.bgTop);
-    grad.addColorStop(1, m.bgBottom);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
-    if (bgDetail) {
-      // Blueprint grid lines
-      g.strokeStyle = m.gridColor;
-      g.lineWidth = 1;
-      for (let x = 0; x <= WORLD_WIDTH; x += 64) {
-        g.beginPath(); g.moveTo(x, 0); g.lineTo(x, WORLD_HEIGHT); g.stroke();
-      }
-      for (let y = 0; y <= WORLD_HEIGHT; y += 64) {
-        g.beginPath(); g.moveTo(0, y); g.lineTo(WORLD_WIDTH, y); g.stroke();
-      }
-
-      // Architectural silhouette steel girders & skylights
-      g.fillStyle = 'rgba(0,0,0,0.04)';
-      for (let x = 140; x < WORLD_WIDTH; x += 380) {
-        g.fillRect(x, 0, 44, WORLD_HEIGHT);
-        g.fillRect(x + 60, 0, 12, WORLD_HEIGHT);
-      }
-      g.fillStyle = 'rgba(255,255,255,0.22)';
-      for (let x = 220; x < WORLD_WIDTH - 220; x += 480) {
-        g.fillRect(x, 48, 220, 180);
-      }
-      // Diagonal industrial truss accent
-      g.strokeStyle = 'rgba(0,0,0,0.05)';
-      g.lineWidth = 6;
-      for (let x = 0; x < WORLD_WIDTH; x += 320) {
-        g.beginPath(); g.moveTo(x, 972); g.lineTo(x + 160, 810); g.lineTo(x + 320, 972); g.stroke();
-      }
-    }
-
-    this.cachedBgMap = world.mapId;
-    this.cachedBgCanvas = c;
-    return c;
-  }
-
-  render(
+  public renderFrame(
     ctx: CanvasRenderingContext2D,
-    viewportW: number,
-    viewportH: number,
-    world: PaintPhysicsWorld,
-    localId: string,
-    preset: QualityPreset
-  ): { scale: number; offsetX: number; offsetY: number } {
-    const scale = Math.min(viewportW / WORLD_WIDTH, viewportH / WORLD_HEIGHT);
-    const drawW = WORLD_WIDTH * scale;
-    const drawH = WORLD_HEIGHT * scale;
-    const offsetX = (viewportW - drawW) * 0.5;
-    const offsetY = (viewportH - drawH) * 0.5;
+    paletteId: PaletteId,
+    ghosting: boolean,
+    menu: LcdMenuState,
+    snapshot: GameSnapshot | null,
+    enableShake: boolean,
+    enableFlash: boolean
+  ): void {
+    this.clear(0);
 
-    ctx.fillStyle = '#0F1419';
-    ctx.fillRect(0, 0, viewportW, viewportH);
-
-    ctx.save();
-    ctx.translate(offsetX + this.shakeX * scale, offsetY + this.shakeY * scale);
-    ctx.scale(scale, scale);
-
-    // 1. Background (cached)
-    const bg = this.ensureBackground(world, preset.bgDetail);
-    ctx.drawImage(bg, 0, 0);
-
-    // 2. Gravity / Domination zones (under platforms)
-    this.renderZones(ctx, world);
-
-    // 3. Platforms (with crumbling shake & architectural bevels)
-    this.renderPlatforms(ctx, world);
-
-    // 4. Batched Ink Paint Surface Cells (with color-blind-safe physics patterns!)
-    this.renderPaintCells(ctx, world);
-
-    // 5. Gimmicks (v1.0 + 8 new v1.1 physics gimmicks)
-    this.renderGimmicks(ctx, world);
-
-    // 5b. v1.1 Active Ink Mix Reaction / Vacuum / Gravity Lock Fields
-    this.renderActiveFields(ctx, world);
-
-    // 6. Grapple wire tethers & v1.1 Ink Rope (taut/slack pendulum line + anchor pin)
-    for (const p of world.players) {
-      if (p.state === PlayerState.KO) continue;
-      if (p.grappleActive) {
-        ctx.strokeStyle = TEAM_COLORS[p.team].bright;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(p.x + p.w * 0.5, p.y + p.h * 0.45);
-        ctx.lineTo(p.grappleX, p.grappleY);
-        ctx.stroke();
-        ctx.fillStyle = TEAM_COLORS[p.team].main;
-        ctx.beginPath();
-        ctx.arc(p.grappleX, p.grappleY, 9, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      if (p.ropeActive) {
-        const sx = p.x + p.w * 0.5;
-        const sy = p.y + p.h * 0.42;
-        const col = TEAM_COLORS[p.team];
-        ctx.save();
-        ctx.strokeStyle = '#0F1419';
-        ctx.lineWidth = p.ropeTaut ? 7 : 5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        if (p.ropeTaut) {
-          ctx.lineTo(p.ropeAnchorX, p.ropeAnchorY);
-        } else {
-          ctx.quadraticCurveTo((sx + p.ropeAnchorX) * 0.5, (sy + p.ropeAnchorY) * 0.5 + 32, p.ropeAnchorX, p.ropeAnchorY);
-        }
-        ctx.stroke();
-        ctx.strokeStyle = p.ropeTaut ? '#FFFFFF' : col.bright;
-        ctx.lineWidth = p.ropeTaut ? 3.5 : 2.8;
-        ctx.stroke();
-        ctx.fillStyle = col.main;
-        ctx.beginPath(); ctx.arc(p.ropeAnchorX, p.ropeAnchorY, 9, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // 7. Projectiles (incl. spinning disc, boomerang blade, gravity anchor core)
-    for (const pr of world.projectiles) {
-      const col = TEAM_COLORS[pr.team];
-      if (pr.weapon === WeaponId.PAINT_DISC) {
-        ctx.save();
-        ctx.translate(pr.x, pr.y);
-        ctx.rotate(world.time * 18);
-        ctx.fillStyle = col.main;
-        ctx.beginPath(); ctx.arc(0, 0, pr.radius, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.fillStyle = col.bright;
-        ctx.fillRect(-pr.radius * 0.7, -2.5, pr.radius * 1.4, 5);
-        ctx.restore();
-      } else if (pr.weapon === WeaponId.PAINT_BOOMERANG) {
-        ctx.save();
-        ctx.translate(pr.x, pr.y);
-        ctx.rotate(world.time * 22);
-        ctx.strokeStyle = col.main;
-        ctx.lineWidth = 7;
-        ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.arc(0, 0, pr.radius, -1.1, 1.1); ctx.stroke();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.arc(0, 0, pr.radius, -0.9, 0.9); ctx.stroke();
-        ctx.restore();
-      } else if (pr.isAnchor) {
-        ctx.fillStyle = '#312E81';
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#A5B4FC';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-        ctx.fillStyle = '#818CF8';
-        ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.radius * 0.45, 0, Math.PI * 2); ctx.fill();
-      } else {
-        ctx.fillStyle = col.main;
-        ctx.beginPath();
-        ctx.arc(pr.x, pr.y, pr.radius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = col.bright;
-        ctx.beginPath();
-        ctx.arc(pr.x - pr.radius * 0.25, pr.y - pr.radius * 0.25, pr.radius * 0.42, 0, Math.PI * 2);
-        ctx.fill();
-        if (pr.isSpecial || pr.inkType === InkType.EXPLODE) {
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(pr.x, pr.y, pr.radius + 3, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      }
-    }
-
-    // 8. Players (Normal & Articulated 10-Part Ragdoll)
-    for (const p of world.players) {
-      if (p.state === PlayerState.KO) continue;
-      this.renderPlayer(ctx, p, p.id === localId, world.time);
-    }
-
-    // 9. Explosion rings
-    for (const ex of this.explosions) {
-      const alpha = Math.max(0, ex.life / 0.34);
-      ctx.strokeStyle = TEAM_COLORS[ex.team].bright;
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = 10 * alpha + 2;
-      ctx.beginPath();
-      ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = TEAM_COLORS[ex.team].main;
-      ctx.globalAlpha = alpha * 0.22;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-    }
-
-    // 10. Pooled Ink Particles
-    for (let i = 0; i < this.particles.length; i++) {
-      const pt = this.particles[i];
-      if (!pt.active) continue;
-      const alpha = Math.max(0.2, pt.life / pt.maxLife);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = pt.team === Team.NEUTRAL ? '#64748B' : TEAM_COLORS[pt.team].main;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // 11. Floating damage & combo callouts
-    for (const c of this.callouts) {
-      const alpha = Math.max(0, Math.min(1, c.life / (c.maxLife * 0.5)));
-      ctx.globalAlpha = alpha;
-      ctx.font = `800 ${c.size}px "Barlow Condensed", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#0F1419';
-      ctx.strokeText(c.text, c.x, c.y);
-      ctx.fillStyle = c.color;
-      ctx.fillText(c.text, c.x, c.y);
-      if (c.subText) {
-        ctx.font = `700 ${Math.round(c.size * 0.58)}px "JetBrains Mono", monospace`;
-        ctx.strokeText(c.subText, c.x, c.y + 18);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText(c.subText, c.x, c.y + 18);
-      }
-    }
-    ctx.globalAlpha = 1;
-
-    ctx.restore();
-    return { scale, offsetX, offsetY };
-  }
-
-  private renderZones(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
-    for (const g of world.map.gimmicks) {
-      if (g.kind === 'GRAVITY_LOW' || g.kind === 'GRAVITY_REVERSE') {
-        const rev = g.kind === 'GRAVITY_REVERSE';
-        ctx.fillStyle = rev ? 'rgba(244,63,94,0.11)' : 'rgba(99,102,241,0.11)';
-        ctx.fillRect(g.x, g.y, g.w, g.h);
-        ctx.strokeStyle = rev ? 'rgba(244,63,94,0.45)' : 'rgba(99,102,241,0.45)';
-        ctx.setLineDash([12, 10]);
-        ctx.lineWidth = 2;
-        ctx.strokeRect(g.x, g.y, g.w, g.h);
-        ctx.setLineDash([]);
-        // Floating arrows
-        ctx.fillStyle = rev ? 'rgba(244,63,94,0.35)' : 'rgba(99,102,241,0.35)';
-        const drift = (world.time * 55) % 64;
-        for (let y = g.y + g.h - drift; y > g.y + 16; y -= 64) {
-          for (let x = g.x + 36; x < g.x + g.w - 24; x += 80) {
-            ctx.beginPath();
-            ctx.moveTo(x, y - 10);
-            ctx.lineTo(x + 9, y + 6);
-            ctx.lineTo(x - 9, y + 6);
-            ctx.closePath();
-            ctx.fill();
-          }
-        }
-      } else if (g.kind === 'DOMINATION' && world.modeId === 'INK_DOMINATION') {
-        const col = TEAM_COLORS[world.domOwner];
-        ctx.fillStyle = col.bgTint;
-        ctx.fillRect(g.x, g.y, g.w, g.h);
-        ctx.strokeStyle = col.main;
-        ctx.lineWidth = 3;
-        ctx.setLineDash([14, 8]);
-        ctx.strokeRect(g.x, g.y, g.w, g.h);
-        ctx.setLineDash([]);
-        ctx.font = '700 22px "Barlow Condensed", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = col.main;
-        ctx.fillText('ZONE', g.x + g.w * 0.5, g.y + 30);
-      }
-    }
-  }
-
-  private renderPlatforms(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
-    const m = world.map;
-    for (const p of world.platforms) {
-      if (!p.solid) {
-        // Dashed ghost showing respawning ruin platform
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.setLineDash([8, 8]);
-        ctx.lineWidth = 2;
-        ctx.strokeRect(p.x, p.y, p.def.w, p.def.h);
-        ctx.setLineDash([]);
-        continue;
-      }
-      const shake = p.crumbleTimer > 0 ? Math.sin(world.time * 48) * 3 : 0;
-      const rx = p.x + shake;
-      const ry = p.y;
-
-      ctx.fillStyle = m.platformFill;
-      ctx.fillRect(rx, ry, p.def.w, p.def.h);
-
-      // Subtle top bevel & edge stroke
-      ctx.fillStyle = 'rgba(255,255,255,0.09)';
-      ctx.fillRect(rx, ry, p.def.w, 6);
-      ctx.strokeStyle = p.crumbleTimer > 0 ? '#F59E0B' : m.platformEdge;
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(rx + 1, ry + 1, p.def.w - 2, p.def.h - 2);
-
-      // Hazard corner markings for high bounce or slippery platforms
-      if ((p.def.restitution ?? 0) > 0.85) {
-        ctx.fillStyle = '#A855F7';
-        ctx.fillRect(rx, ry + p.def.h / 2 - 2, p.def.w, 4);
-      } else if ((p.def.frictionMult ?? 1) < 0.5) {
-        ctx.fillStyle = 'rgba(56,189,248,0.45)';
-        ctx.fillRect(rx, ry, p.def.w, 4);
-      }
-    }
-  }
-
-  private renderPaintCells(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
-    const cells = world.cells;
-    for (let i = 0; i < cells.length; i++) {
-      const c = cells[i];
-      if (c.owner === Team.NEUTRAL || c.amount <= 0.05) continue;
-      const col = TEAM_COLORS[c.owner];
-      const thick = 8 + c.amount * 9;
-
-      let rx = c.x;
-      let ry = c.y;
-      let rw = c.w + 0.6;
-      let rh = thick;
-
-      if (c.face === SurfaceFace.TOP) {
-        ry = c.y - 3;
-      } else if (c.face === SurfaceFace.BOTTOM) {
-        ry = c.y + c.h - thick + 3;
-      } else if (c.face === SurfaceFace.LEFT) {
-        rx = c.x - 3;
-        rw = thick;
-        rh = c.h + 0.6;
-      } else {
-        rx = c.x + c.w - thick + 3;
-        rw = thick;
-        rh = c.h + 0.6;
-      }
-
-      ctx.fillStyle = col.main;
-      ctx.fillRect(rx, ry, rw, rh);
-
-      // Glossy wet highlight strip
-      ctx.fillStyle = col.bright;
-      if (c.face === SurfaceFace.TOP || c.face === SurfaceFace.BOTTOM) {
-        ctx.fillRect(rx, ry + 1, rw, Math.max(2, rh * 0.28));
-      } else {
-        ctx.fillRect(rx + 1, ry, Math.max(2, rw * 0.28), rh);
-      }
-
-      // Color-blind-safe visual cue per ink physics type!
-      if (c.inkType !== InkType.NORMAL) {
-        ctx.fillStyle = INK_TYPES[c.inkType].badgeColor;
-        const cx = rx + rw * 0.5;
-        const cy = ry + rh * 0.5;
-        if (c.inkType === InkType.SLIP) {
-          ctx.fillRect(cx - 5, cy - 1, 10, 2);
-        } else if (c.inkType === InkType.BOUNCE) {
-          ctx.beginPath(); ctx.arc(cx, cy, 3.2, 0, Math.PI * 2); ctx.fill();
-        } else if (c.inkType === InkType.GRIP) {
-          ctx.fillRect(cx - 4, cy - 2, 2.5, 4); ctx.fillRect(cx + 1.5, cy - 2, 2.5, 4);
-        } else if (c.inkType === InkType.BOOST) {
-          ctx.fillRect(cx - 4, cy - 2, 8, 2);
-        } else if (c.inkType === InkType.EXPLODE && ((world.tick + c.id) % 24 < 12)) {
-          ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
-        } else if (c.inkType === InkType.STICKY) {
-          ctx.fillStyle = '#0F1419';
-          ctx.fillRect(cx - 3, cy - 3, 6, 6);
-        } else if (c.inkType === InkType.GRAVITY) {
-          ctx.fillRect(cx - 2, cy - 4, 4, 4);
-        } else if (c.inkType === InkType.MAGNET) {
-          ctx.strokeStyle = '#E0E7FF'; ctx.lineWidth = 1.6;
-          ctx.beginPath(); ctx.arc(cx, cy, 3.2, Math.PI, 0); ctx.stroke();
-        } else if (c.inkType === InkType.HARDEN) {
-          ctx.fillRect(cx - 3.5, cy - 3.5, 7, 7);
-        } else if (c.inkType === InkType.FOAM) {
-          ctx.beginPath(); ctx.arc(cx - 2.5, cy, 2.2, 0, Math.PI * 2); ctx.arc(cx + 2.5, cy, 2.2, 0, Math.PI * 2); ctx.fill();
-        } else if (c.inkType === InkType.WIND) {
-          ctx.fillRect(cx - 5, cy - 2, 10, 1.8); ctx.fillRect(cx - 3, cy + 1, 8, 1.8);
-        } else if (c.inkType === InkType.FREEZE) {
-          ctx.fillRect(cx - 4, cy - 0.8, 8, 1.6); ctx.fillRect(cx - 0.8, cy - 4, 1.6, 8);
-        }
-      }
-
-      // Hanging drip bead on wet ceilings
-      if (c.face === SurfaceFace.BOTTOM && c.wetness > 0.35 && (c.id % 3 === 0)) {
-        const drop = Math.sin(world.time * 4 + c.id) * 4 + 6;
-        ctx.fillStyle = col.main;
-        ctx.beginPath();
-        ctx.arc(rx + rw * 0.5, ry + rh + drop * 0.6, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  private renderActiveFields(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
-    for (const f of world.activeFields) {
-      const alpha = Math.max(0.15, Math.min(1, f.life / Math.max(0.25, f.maxLife * 0.45)));
-      ctx.save();
-      ctx.globalAlpha = alpha * 0.22;
-      ctx.fillStyle = f.color;
-      ctx.beginPath(); ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2); ctx.fill();
-
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.strokeStyle = f.color;
-      ctx.lineWidth = 3;
-      ctx.setLineDash([12, 8]);
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.radius, world.time * 2.2, world.time * 2.2 + Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Inner swirling rings for tornado / magnet / gravity lock
-      if (f.kind === 'GRAVITY_TORNADO' || f.kind === 'MAGNETIC_FIELD' || f.kind === 'GRAVITY_LOCK' || f.kind === 'VACUUM') {
-        ctx.lineWidth = 2.5;
-        for (let k = 1; k <= 2; k++) {
-          const r = f.radius * (0.33 * k);
-          const spin = world.time * (f.kind === 'GRAVITY_TORNADO' ? 7 : -3.2) + k;
-          ctx.beginPath();
-          ctx.arc(f.x, f.y, r, spin, spin + Math.PI * 1.3);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-  }
-
-  private renderGimmicks(ctx: CanvasRenderingContext2D, world: PaintPhysicsWorld): void {
-    for (let gi = 0; gi < world.map.gimmicks.length; gi++) {
-      const g = world.map.gimmicks[gi];
-      const st = world.gimmickStates[gi];
-      if (g.kind === 'CONVEYOR') {
-        const dir = Math.sign(g.vx ?? 1);
-        ctx.fillStyle = '#1E293B';
-        ctx.fillRect(g.x, g.y + 14, g.w, 12);
-        ctx.strokeStyle = '#F59E0B';
-        ctx.lineWidth = 2.5;
-        const shift = ((world.time * 90 * dir) % 36 + 36) % 36;
-        for (let x = g.x + shift; x < g.x + g.w - 8; x += 36) {
-          ctx.beginPath();
-          ctx.moveTo(x - 5 * dir, g.y + 16);
-          ctx.lineTo(x + 5 * dir, g.y + 20);
-          ctx.lineTo(x - 5 * dir, g.y + 24);
-          ctx.stroke();
-        }
-      } else if (g.kind === 'JUMP_PAD') {
-        const pulse = 1 + Math.sin(world.time * 7) * 0.14;
-        ctx.fillStyle = '#10B981';
-        ctx.fillRect(g.x, g.y + 10, g.w, 14);
-        ctx.fillStyle = '#6EE7B7';
-        ctx.fillRect(g.x + 8, g.y + 10 - 5 * pulse, g.w - 16, 6);
-      } else if (g.kind === 'BUMPER') {
-        const bx = g.x + g.w * 0.5;
-        const by = g.y + g.h * 0.5;
-        const br = g.radius ?? 34;
-        ctx.fillStyle = '#1E293B';
-        ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#F59E0B';
-        ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.arc(bx, by, br - 4, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#FEF08A';
-        ctx.beginPath(); ctx.arc(bx, by, br * 0.34, 0, Math.PI * 2); ctx.fill();
-      } else if (g.kind === 'GEAR' || g.kind === 'WATERWHEEL') {
-        const cx = g.x + g.w * 0.5;
-        const cy = g.y + g.h * 0.5;
-        const r = g.radius ?? 76;
-        const isWheel = g.kind === 'WATERWHEEL';
-        const teeth = isWheel ? 8 : 12;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(st?.angle ?? world.time);
-        ctx.fillStyle = isWheel ? '#0F766E' : '#334155';
-        ctx.strokeStyle = isWheel ? '#5EEAD4' : '#F59E0B';
-        ctx.lineWidth = 3;
-        for (let t = 0; t < teeth; t++) {
-          ctx.save();
-          ctx.rotate((t / teeth) * Math.PI * 2);
-          ctx.fillRect(r - 12, isWheel ? -8 : -10, isWheel ? 22 : 18, isWheel ? 16 : 20);
-          ctx.restore();
-        }
-        ctx.beginPath(); ctx.arc(0, 0, r - 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#0F1419';
-        ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      } else if (g.kind === 'PENDULUM_HAMMER') {
-        const px = g.x + g.w * 0.5;
-        const py = g.y;
-        const len = g.length ?? 220;
-        const ang = st?.angle ?? 0;
-        const bx = px + Math.sin(ang) * len;
-        const by = py + Math.cos(ang) * len;
-        const hr = g.radius ?? 40;
-        ctx.strokeStyle = '#64748B';
-        ctx.lineWidth = 7;
-        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(bx, by); ctx.stroke();
-        ctx.fillStyle = '#1E293B';
-        ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#E11D48';
-        ctx.strokeStyle = '#FFE4E6';
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.arc(bx, by, hr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      } else if (g.kind === 'BREAK_BRIDGE') {
-        if (st?.broken) {
-          ctx.strokeStyle = 'rgba(248,113,113,0.45)';
-          ctx.setLineDash([8, 8]);
-          ctx.lineWidth = 2;
-          ctx.strokeRect(g.x, g.y, g.w, g.h);
-          ctx.setLineDash([]);
-        } else {
-          const hpRatio = Math.max(0, (st?.hp ?? 100) / 100);
-          ctx.fillStyle = hpRatio > 0.5 ? '#78716C' : '#B45309';
-          ctx.fillRect(g.x, g.y, g.w, g.h);
-          ctx.strokeStyle = hpRatio > 0.5 ? '#D6D3D1' : '#FDE047';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(g.x, g.y, g.w, g.h);
-          if (hpRatio < 0.75) {
-            ctx.strokeStyle = '#0F1419';
-            ctx.beginPath();
-            ctx.moveTo(g.x + g.w * 0.3, g.y);
-            ctx.lineTo(g.x + g.w * 0.45, g.y + g.h * 0.6);
-            ctx.lineTo(g.x + g.w * 0.6, g.y + g.h);
-            ctx.stroke();
-          }
-        }
-      } else if (g.kind === 'TILT_PLATFORM') {
-        const cx = g.x + g.w * 0.5;
-        const cy = g.y + g.h * 0.5;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(st?.angle ?? 0);
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(-g.w * 0.5, -g.h * 0.5, g.w, g.h);
-        ctx.strokeStyle = '#38BDF8';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(-g.w * 0.5, -g.h * 0.5, g.w, g.h);
-        ctx.restore();
-        ctx.fillStyle = '#F59E0B';
-        ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
-      } else if (g.kind === 'SPRING_FLOOR') {
-        const comp = st?.compression ?? 0;
-        const dy = comp * 14;
-        ctx.strokeStyle = '#FACC15';
-        ctx.lineWidth = 4;
-        for (let sx = g.x + 14; sx < g.x + g.w - 10; sx += 24) {
-          ctx.beginPath();
-          ctx.moveTo(sx, g.y + g.h);
-          ctx.lineTo(sx - 6, g.y + g.h * 0.5 + dy * 0.5);
-          ctx.lineTo(sx + 6, g.y + dy + 6);
-          ctx.stroke();
-        }
-        ctx.fillStyle = '#EAB308';
-        ctx.fillRect(g.x, g.y + dy, g.w, 10);
-      } else if (g.kind === 'FAN') {
-        ctx.save();
-        ctx.fillStyle = 'rgba(103,232,249,0.08)';
-        ctx.fillRect(g.x, g.y, g.w, g.h);
-        ctx.strokeStyle = 'rgba(103,232,249,0.45)';
-        ctx.lineWidth = 2;
-        const lift = (world.time * 210) % 48;
-        for (let x = g.x + 20; x < g.x + g.w - 10; x += 38) {
-          for (let y = g.y + g.h - lift; y > g.y + 12; y -= 48) {
-            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 18); ctx.stroke();
-          }
-        }
-        ctx.fillStyle = '#0E7490';
-        ctx.fillRect(g.x, g.y + g.h - 14, g.w, 14);
-        ctx.restore();
-      } else if (g.kind === 'GRAVITY_GENERATOR') {
-        const cx = g.x + g.w * 0.5;
-        const cy = g.y + g.h * 0.5;
-        const r = g.radius ?? 220;
-        const pulse = Math.sin(world.time * (g.speed ?? 1.2) + (g.phase ?? 0));
-        const col = pulse >= 0 ? '#818CF8' : '#F43F5E';
-        ctx.save();
-        ctx.globalAlpha = 0.14;
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 0.72;
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 3;
-        ctx.setLineDash([14, 10]);
-        ctx.beginPath(); ctx.arc(cx, cy, r, st?.angle ?? 0, (st?.angle ?? 0) + Math.PI * 2); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#1E293B';
-        ctx.beginPath(); ctx.arc(cx, cy, 22, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-    }
-  }
-
-  private renderPlayer(ctx: CanvasRenderingContext2D, p: PlayerSim, isLocal: boolean, time: number): void {
-    const col = TEAM_COLORS[p.team];
-    const flash = p.hitFlash > 0;
-    const invulnAlpha = p.invulnTimer > 0 && Math.floor(time * 16) % 2 === 0 ? 0.55 : 1;
-
-    ctx.save();
-    ctx.globalAlpha = invulnAlpha;
-
-    if (p.state === PlayerState.RAGDOLL) {
-      this.renderRagdoll(ctx, p, flash ? '#FFFFFF' : col.main, col.dark, col.bright);
-    } else if (p.inkDive) {
-      // Submerged ink fin blob!
-      const cx = p.x + p.w * 0.5;
-      const cy = p.y + p.h - 10;
-      ctx.fillStyle = col.main;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 26, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = col.bright;
-      ctx.beginPath();
-      ctx.arc(cx + p.facing * 8, cy - 6, 6, 0, Math.PI * 2);
-      ctx.fill();
+    if (menu.screen === 'BOOT') {
+      this.renderBoot(menu.bootProgress);
+    } else if (menu.screen === 'TITLE') {
+      this.renderTitle(menu);
+    } else if (menu.screen === 'GAME_SELECT') {
+      this.renderGameSelect(menu);
+    } else if (menu.screen === 'FUSION' && menu.selectedSlot1 && menu.selectedSlot2) {
+      this.renderFusion(menu);
+    } else if (menu.screen === 'ROM_SELECT' || menu.screen === 'ROM_CHANGE') {
+      this.renderRomSelect(menu);
+    } else if (
+      (menu.screen === 'BATTLE' ||
+        menu.screen === 'COUNTDOWN' ||
+        menu.screen === 'ROUND_RESULT' ||
+        menu.screen === 'MATCH_RESULT') &&
+      snapshot
+    ) {
+      this.renderBattle(snapshot, menu, enableShake, enableFlash);
     } else {
-      const cx = p.x + p.w * 0.5;
-      const cy = p.y + p.h * 0.5;
-      const tilt = p.state === PlayerState.STAGGER ? -p.facing * 0.32 : (p.sliding ? p.facing * 0.55 : Math.max(-0.22, Math.min(0.22, p.vx / 2200)));
-      const walkBob = p.grounded && Math.abs(p.vx) > 40 ? Math.sin(time * 18) * 3 : 0;
+      this.renderSubMenuOverlay(menu);
+    }
 
-      ctx.save();
-      ctx.translate(cx, cy + walkBob);
-      ctx.rotate(tilt);
+    if (menu.reconnecting) {
+      this.fillRect(20, 62, 120, 20, 3);
+      this.strokeRect(21, 63, 118, 18, 0);
+      drawPixelText(this.setPixel, 'RECONNECTING...', 36, 70, 0);
+    }
 
-      // Ink backpack tank showing real ink level!
-      ctx.fillStyle = '#1E252E';
-      ctx.fillRect(-p.facing * 18 - 6, -16, 12, 28);
-      const fillH = Math.max(2, (p.ink / p.maxInk) * 24);
-      ctx.fillStyle = col.bright;
-      ctx.fillRect(-p.facing * 18 - 4, 10 - fillH, 8, fillH);
+    this.flushToCanvas(ctx, paletteId, ghosting);
+  }
 
-      // Legs
-      const legSwing = p.grounded && Math.abs(p.vx) > 40 ? Math.sin(time * 18) * 9 : 0;
-      ctx.strokeStyle = '#1E252E';
-      ctx.lineWidth = 10;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(-6, 12); ctx.lineTo(-8 + legSwing, 31); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(6, 12); ctx.lineTo(8 - legSwing, 31); ctx.stroke();
+  private renderBoot(progress: number): void {
+    const targetY = 50;
+    const dropY = Math.min(targetY, Math.floor(-14 + progress * 1.45 * (targetY + 14)));
+    const title = 'ROM MIX v2.1';
+    const w = measurePixelText(title, 2);
+    drawPixelText(this.setPixel, title, Math.floor((SCREEN_W - w) / 2), dropY, 3, 2);
 
-      // Torso jacket
-      ctx.fillStyle = flash ? '#FFFFFF' : col.main;
-      ctx.beginPath();
-      ctx.roundRect(-14, -14, 28, 30, 8);
-      ctx.fill();
-      ctx.strokeStyle = '#1E252E';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
+    if (progress > 0.55) {
+      this.fillRect(22, 68, 116, 1, 2);
+      const sub = 'GAME COLLECTION';
+      const sw = measurePixelText(sub, 1);
+      drawPixelText(this.setPixel, sub, Math.floor((SCREEN_W - sw) / 2), 75, 3, 1);
+    }
+    if (progress > 0.8) {
+      const cap = `${GAME_ROMS.length} GAMES + ${ROM_MODULES.length} RULES`;
+      const cw = measurePixelText(cap, 1);
+      drawPixelText(this.setPixel, cap, Math.floor((SCREEN_W - cw) / 2), 104, 2, 1);
+    }
+  }
 
-      // Helmet / Head + visor
-      ctx.fillStyle = flash ? '#FFFFFF' : '#F8FAFC';
-      ctx.beginPath(); ctx.arc(0, -24, 14, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#1E252E';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      // Visor stripe colored by team
-      ctx.fillStyle = col.dark;
-      ctx.fillRect(p.facing > 0 ? -1 : -11, -28, 12, 8);
-      ctx.fillStyle = col.bright;
-      ctx.fillRect(p.facing > 0 ? 4 : -9, -27, 5, 4);
+  private renderTitle(menu: LcdMenuState): void {
+    this.fillRect(0, 0, SCREEN_W, 34, 3);
+    this.fillRect(4, 4, SCREEN_W - 8, 26, 0);
+    this.strokeRect(6, 6, SCREEN_W - 12, 22, 2);
+    const title = 'ROM MIX v2.1';
+    const tw = measurePixelText(title, 2);
+    drawPixelText(this.setPixel, title, Math.floor((SCREEN_W - tw) / 2), 9, 3, 2);
+    const sub = 'GAME COLLECTION UNIT';
+    const sw = measurePixelText(sub, 1);
+    drawPixelText(this.setPixel, sub, Math.floor((SCREEN_W - sw) / 2), 21, 2, 1);
 
-      ctx.restore();
-
-      // Weapon sprite rotated to real aimAngle!
-      ctx.save();
-      ctx.translate(cx, cy - 2);
-      ctx.rotate(p.aimAngle);
-      this.renderWeapon(ctx, p.weapon, col.main, col.bright, p.attackTimer > 0 && p.attackKind !== AttackKind.SHOOT);
-      ctx.restore();
-
-      // Melee swing arc FX
-      if (p.attackTimer > 0 && p.attackKind !== AttackKind.SHOOT) {
-        const swingR = p.attackKind === AttackKind.HEAVY ? 72 : 52;
-        ctx.strokeStyle = col.bright;
-        ctx.globalAlpha = Math.min(1, p.attackTimer * 4.5);
-        ctx.lineWidth = p.attackKind === AttackKind.HEAVY ? 14 : 9;
-        ctx.beginPath();
-        ctx.arc(cx, cy, swingR, p.aimAngle - 0.9, p.aimAngle + 0.9);
-        ctx.stroke();
+    // Scrollable menu window (6 visible items)
+    const maxVisible = 6;
+    const total = menu.titleItems.length;
+    const scrollStart = Math.max(
+      0,
+      Math.min(Math.max(0, total - maxVisible), menu.cursor - Math.floor(maxVisible / 2))
+    );
+    const startY = 42;
+    for (let i = 0; i < maxVisible; i++) {
+      const idx = scrollStart + i;
+      if (idx >= total) break;
+      const item = menu.titleItems[idx];
+      const y = startY + i * 14;
+      const selected = idx === menu.cursor;
+      if (selected) {
+        this.fillRect(14, y - 2, 132, 11, 3);
+        drawPixelText(this.setPixel, '>', 18, y, 0, 1);
+        drawPixelText(this.setPixel, item.slice(0, 18), 27, y, 0, 1);
+      } else {
+        drawPixelText(this.setPixel, item.slice(0, 18), 27, y, 3, 1);
       }
     }
 
-    // v1.1 Ink Surfing dynamic wave crest under feet!
-    if (p.surfing && p.state === PlayerState.NORMAL) {
-      const fx = p.x + p.w * 0.5;
-      const fy = p.y + p.h - 2;
-      ctx.save();
-      ctx.fillStyle = col.bright;
-      ctx.beginPath();
-      ctx.moveTo(fx - p.facing * 30, fy + 4);
-      ctx.quadraticCurveTo(fx - p.facing * 8, fy - 12 - Math.sin(time * 22) * 3, fx + p.facing * 26, fy - 4);
-      ctx.lineTo(fx + p.facing * 18, fy + 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
+    if (scrollStart > 0) {
+      drawPixelText(this.setPixel, '^', 148, 40, 2, 1);
+    }
+    if (scrollStart + maxVisible < total) {
+      drawPixelText(this.setPixel, 'v', 148, 120, 2, 1);
     }
 
-    // Clear cyan protective shield ring during invulnerability (COMBO BREAK / spawn / tech)
-    if (p.invulnTimer > 0) {
-      const scx = p.state === PlayerState.RAGDOLL ? p.ragdollNodes[RN_TORSO].x : p.x + p.w * 0.5;
-      const scy = p.state === PlayerState.RAGDOLL ? p.ragdollNodes[RN_TORSO].y : p.y + p.h * 0.5;
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.85, 0.35 + (p.invulnTimer % 0.4));
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(scx, scy, 44, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(56,189,248,0.14)';
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Live twin-stick aim line & reticle dot for the local player
-    if (isLocal && p.state === PlayerState.NORMAL && !p.inkDive) {
-      const acx = p.x + p.w * 0.5;
-      const acy = p.y + p.h * 0.42;
-      const dist = 128;
-      const tx = acx + Math.cos(p.aimAngle) * dist;
-      const ty = acy + Math.sin(p.aimAngle) * dist;
-      ctx.save();
-      ctx.globalAlpha = 0.65;
-      ctx.strokeStyle = col.bright;
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([7, 7]);
-      ctx.beginPath();
-      ctx.moveTo(acx + Math.cos(p.aimAngle) * 42, acy + Math.sin(p.aimAngle) * 42);
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(tx, ty, 7, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = col.main;
-      ctx.beginPath();
-      ctx.arc(tx, ty, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Overhead compact nameplate + HP bar (always readable, non-pill!)
-    const barX = p.x + p.w * 0.5;
-    const barY = p.state === PlayerState.RAGDOLL ? p.ragdollNodes[RN_HEAD].y - 26 : p.y - 22;
-    ctx.globalAlpha = 0.95;
-    ctx.fillStyle = '#0F1419';
-    ctx.fillRect(barX - 24, barY, 48, 6);
-    ctx.fillStyle = col.main;
-    ctx.fillRect(barX - 23, barY + 1, Math.max(0, (p.hp / p.maxHp) * 46), 4);
-    ctx.font = '700 13px "Barlow Condensed", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.strokeStyle = '#0F1419';
-    ctx.lineWidth = 3;
-    const label = isLocal ? `YOU · ${p.name}` : p.name;
-    ctx.strokeText(label, barX, barY - 5);
-    ctx.fillStyle = isLocal ? '#FEF08A' : '#FFFFFF';
-    ctx.fillText(label, barX, barY - 5);
-
-    ctx.restore();
+    this.fillRect(0, 132, SCREEN_W, 12, 1);
+    drawPixelText(this.setPixel, 'A:OK  UP/DN:MOVE', 32, 136, 3, 1);
   }
 
-  private renderRagdoll(ctx: CanvasRenderingContext2D, p: PlayerSim, mainCol: string, darkCol: string, brightCol: string): void {
-    const n = p.ragdollNodes;
-    if (n.length < 10) return;
+  private renderGameSelect(menu: LcdMenuState): void {
+    const perPage = 10;
+    const page = Math.floor(menu.gameCursor / perPage);
+    const totalPages = Math.ceil(GAME_ROMS.length / perPage);
+    const startIdx = page * perPage;
 
-    const limb = (a: number, b: number, width: number, color: string) => {
-      ctx.strokeStyle = '#1E252E';
-      ctx.lineWidth = width + 4;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(n[a].x, n[a].y); ctx.lineTo(n[b].x, n[b].y); ctx.stroke();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.beginPath(); ctx.moveTo(n[a].x, n[a].y); ctx.lineTo(n[b].x, n[b].y); ctx.stroke();
+    this.fillRect(0, 0, SCREEN_W, 14, 3);
+    drawPixelText(this.setPixel, `GAME ROM P${page + 1}/${totalPages}`, 6, 4, 0, 1);
+    const modeTag = menu.gameSelectMode;
+    const mw = measurePixelText(modeTag, 1);
+    drawPixelText(this.setPixel, modeTag, SCREEN_W - mw - 5, 4, 1, 1);
+
+    // 5x2 grid per page (50 games across 5 pages)
+    const gridX = 8;
+    const gridY = 20;
+    const cellW = 28;
+    const cellH = 35;
+
+    for (let slot = 0; slot < perPage; slot++) {
+      const idx = startIdx + slot;
+      if (idx >= GAME_ROMS.length) break;
+      const grom = GAME_ROMS[idx];
+      const col = slot % 5;
+      const row = Math.floor(slot / 5);
+      const cx = gridX + col * (cellW + 1);
+      const cy = gridY + row * (cellH + 3);
+      const isCursor = idx === menu.gameCursor;
+
+      if (isCursor) {
+        this.fillRect(cx, cy, cellW, cellH, 3);
+        this.drawIcon(grom.iconBitmap, cx + 10, cy + 5, 0);
+        drawPixelText(this.setPixel, grom.shortName, cx + 5, cy + 17, 0, 1);
+        drawPixelText(this.setPixel, grom.code, cx + 5, cy + 25, 1, 1);
+      } else {
+        this.fillRect(cx, cy, cellW, cellH, 1);
+        this.strokeRect(cx, cy, cellW, cellH, grom.isFlagship ? 3 : 2);
+        this.drawIcon(grom.iconBitmap, cx + 10, cy + 5, 3);
+        drawPixelText(this.setPixel, grom.shortName, cx + 5, cy + 17, 3, 1);
+        drawPixelText(this.setPixel, grom.code, cx + 5, cy + 25, 2, 1);
+      }
+    }
+
+    const focused = GAME_ROMS[menu.gameCursor] ?? GAME_ROMS[0];
+    this.fillRect(0, 100, SCREEN_W, 44, 3);
+    const sp = focused.isFlagship ? ' [SP]' : '';
+    drawPixelText(this.setPixel, `${focused.code}:${focused.name}${sp}`.slice(0, 25), 6, 104, 0, 1);
+    drawPixelText(this.setPixel, `${focused.category} | ${focused.perspective}`, 6, 114, 1, 1);
+    drawPixelText(this.setPixel, focused.victoryText.slice(0, 25), 6, 123, 0, 1);
+    drawPixelText(this.setPixel, 'A:SET GAME  B:BACK', 6, 134, 1, 1);
+  }
+
+  private renderRomSelect(menu: LcdMenuState): void {
+    this.fillRect(0, 0, SCREEN_W, 14, 3);
+    const grom = GAME_ROM_MAP[menu.selectedGameRom] ?? GAME_ROMS[0];
+    const header =
+      menu.screen === 'ROM_CHANGE'
+        ? `SWAP (${Math.ceil(menu.romChangeTimer)}S)`
+        : 'RULE ROM SELECT';
+    drawPixelText(this.setPixel, header, 4, 4, 0, 1);
+    const gTag = `G:${grom.shortName}`;
+    const gw = measurePixelText(gTag, 1);
+    drawPixelText(this.setPixel, gTag, SCREEN_W - gw - 4, 4, 1, 1);
+
+    // Two slots display at top
+    this.fillRect(4, 16, 73, 17, 1);
+    this.strokeRect(4, 16, 73, 17, 3);
+    this.fillRect(83, 16, 73, 17, 1);
+    this.strokeRect(83, 16, 73, 17, 3);
+
+    const s1Label = menu.slot1Locked
+      ? menu.viewerId === 0 || menu.slot2Locked
+        ? ROM_MAP[menu.selectedSlot1!]?.name ?? 'LOCKED'
+        : '??? LOCKED'
+      : menu.selectedSlot1
+      ? ROM_MAP[menu.selectedSlot1]?.name ?? '...'
+      : 'RULE 1';
+    const s2Label = menu.slot2Locked
+      ? menu.viewerId === 1 || menu.slot1Locked
+        ? ROM_MAP[menu.selectedSlot2!]?.name ?? 'LOCKED'
+        : '??? LOCKED'
+      : menu.selectedSlot2
+      ? ROM_MAP[menu.selectedSlot2]?.name ?? '...'
+      : 'RULE 2';
+
+    drawPixelText(this.setPixel, 'P1', 7, 18, 2, 1);
+    drawPixelText(this.setPixel, s1Label.slice(0, 10), 7, 25, 3, 1);
+    drawPixelText(this.setPixel, 'P2', 86, 18, 2, 1);
+    drawPixelText(this.setPixel, s2Label.slice(0, 10), 86, 25, 3, 1);
+
+    // Scrollable 5-column grid (4 visible rows of 5 = 20 cells, scrolling through 30 ROMs)
+    const cols = 5;
+    const visibleRows = 4;
+    const cursorRow = Math.floor(menu.romCursor / cols);
+    const totalRows = Math.ceil(ROM_MODULES.length / cols);
+    const startRow = Math.max(0, Math.min(totalRows - visibleRows, cursorRow - 1));
+
+    const gridX = 7;
+    const gridY = 36;
+    const cellW = 28;
+    const cellH = 17;
+
+    for (let r = 0; r < visibleRows; r++) {
+      const actualRow = startRow + r;
+      for (let c = 0; c < cols; c++) {
+        const idx = actualRow * cols + c;
+        if (idx >= ROM_MODULES.length) break;
+        const rom = ROM_MODULES[idx];
+        const cx = gridX + c * (cellW + 1);
+        const cy = gridY + r * (cellH + 1);
+        const isCursor = idx === menu.romCursor;
+
+        if (isCursor) {
+          this.fillRect(cx, cy, cellW, cellH, 3);
+          this.drawIcon(rom.iconBitmap, cx + 2, cy + 4, 0);
+          drawPixelText(this.setPixel, rom.shortName, cx + 12, cy + 6, 0, 1);
+          if (rom.isSpecial) this.fillRect(cx + cellW - 3, cy + 1, 2, 2, 0);
+        } else {
+          this.fillRect(cx, cy, cellW, cellH, 1);
+          this.strokeRect(cx, cy, cellW, cellH, rom.isSpecial ? 3 : 2);
+          this.drawIcon(rom.iconBitmap, cx + 2, cy + 4, 3);
+          drawPixelText(this.setPixel, rom.shortName, cx + 12, cy + 6, 3, 1);
+          if (rom.isSpecial) this.fillRect(cx + cellW - 3, cy + 1, 2, 2, 3);
+        }
+      }
+    }
+
+    // Scroll indicator bar on right edge
+    if (totalRows > visibleRows) {
+      const trackH = 68;
+      const thumbH = Math.max(12, Math.floor((visibleRows / totalRows) * trackH));
+      const thumbY = gridY + Math.floor((startRow / (totalRows - visibleRows)) * (trackH - thumbH));
+      this.fillRect(154, gridY, 3, trackH, 1);
+      this.fillRect(154, thumbY, 3, thumbH, 3);
+    }
+
+    const focused = ROM_MODULES[menu.romCursor] ?? ROM_MODULES[0];
+    this.fillRect(0, 111, SCREEN_W, 33, 3);
+    const spBadge = focused.isSpecial ? ' [SP]' : '';
+    drawPixelText(this.setPixel, `${focused.code}:${focused.name}${spBadge}`, 6, 114, 0, 1);
+    drawPixelText(this.setPixel, `CAT:${focused.category}`, 6, 123, 1, 1);
+    drawPixelText(this.setPixel, 'A:SET RULE  B:BACK', 6, 134, 0, 1);
+  }
+
+  private renderFusion(menu: LcdMenuState): void {
+    const grom = GAME_ROM_MAP[menu.selectedGameRom] ?? GAME_ROMS[0];
+    const r1 = ROM_MAP[menu.selectedSlot1!];
+    const r2 = ROM_MAP[menu.selectedSlot2!];
+    const progress = menu.fusionProgress;
+
+    this.fillRect(0, 0, SCREEN_W, SCREEN_H, 3);
+    this.fillRect(4, 4, SCREEN_W - 8, SCREEN_H - 8, 0);
+
+    // Three cartridges along top
+    const slide = Math.min(1, progress * 1.5);
+    const yGame = Math.floor(8 + slide * 8);
+    const yRule = Math.floor(4 + slide * 12);
+
+    // GAME slot cartridge (center top)
+    this.fillRect(60, yGame, 40, 22, 3);
+    this.strokeRect(61, yGame + 1, 38, 20, 0);
+    this.drawIcon(grom.iconBitmap, 64, yGame + 6, 0);
+    drawPixelText(this.setPixel, grom.shortName, 76, yGame + 8, 0, 1);
+
+    // RULE 1 (left) & RULE 2 (right)
+    this.fillRect(14, yRule, 38, 22, 2);
+    this.strokeRect(14, yRule, 38, 22, 3);
+    this.drawIcon(r1.iconBitmap, 17, yRule + 6, 0);
+    drawPixelText(this.setPixel, r1.shortName, 29, yRule + 8, 0, 1);
+
+    this.fillRect(108, yRule, 38, 22, 2);
+    this.strokeRect(108, yRule, 38, 22, 3);
+    this.drawIcon(r2.iconBitmap, 111, yRule + 6, 0);
+    drawPixelText(this.setPixel, r2.shortName, 123, yRule + 8, 0, 1);
+
+    // Step-by-step load sequence
+    const isRun = grom.id === 'GAME_050';
+    const lines: { text: string; activeAt: number; tone: 0 | 1 | 2 | 3 }[] = isRun
+      ? [
+          { text: 'UNKNOWN ENTITY DETECTED', activeAt: 0.05, tone: 3 },
+          { text: `RULE1:${r1.shortName}  RULE2:${r2.shortName}`, activeAt: 0.25, tone: 3 },
+          { text: 'MONSTER ACTIVE', activeAt: 0.45, tone: 2 },
+          { text: 'ESCAPE OR FIGHT', activeAt: 0.6, tone: 3 },
+        ]
+      : [
+          { text: `GAME ROM LOADED: ${grom.shortName}`, activeAt: 0.05, tone: 3 },
+          { text: `RULE ROM 1 LOADED: ${r1.shortName}`, activeAt: 0.22, tone: 3 },
+          { text: `RULE ROM 2 LOADED: ${r2.shortName}`, activeAt: 0.38, tone: 3 },
+          { text: 'FUSION PROCESSING...', activeAt: 0.54, tone: 2 },
+        ];
+
+    let yCursor = 46;
+    for (const ln of lines) {
+      if (progress >= ln.activeAt) {
+        drawPixelText(this.setPixel, ln.text, 10, yCursor, ln.tone, 1);
+      }
+      yCursor += 10;
+    }
+
+    if (progress < 0.75) {
+      this.strokeRect(20, 92, 120, 8, 3);
+      this.fillRect(22, 94, Math.floor(116 * Math.min(1, progress / 0.75)), 4, 3);
+    } else {
+      this.fillRect(8, 86, 144, 13, 3);
+      const genHdr = isRun ? 'ESCAPE PROTOCOL LIVE!' : 'NEW GAME GENERATED!';
+      const gw = measurePixelText(genHdr, 1);
+      drawPixelText(this.setPixel, genHdr, Math.floor((SCREEN_W - gw) / 2), 90, 0, 1);
+
+      const genTitle = (menu.fusionGeneratedTitle || `${grom.name} x ${r1.name} x ${r2.name}`).slice(0, 26);
+      const tw = measurePixelText(genTitle, 1);
+      drawPixelText(this.setPixel, genTitle, Math.max(6, Math.floor((SCREEN_W - tw) / 2)), 104, 3, 1);
+
+      const vic = (menu.fusionVictoryText || grom.victoryText).slice(0, 26);
+      const vw = measurePixelText(vic, 1);
+      drawPixelText(this.setPixel, vic, Math.max(6, Math.floor((SCREEN_W - vw) / 2)), 118, 2, 1);
+    }
+  }
+
+  private renderSubMenuOverlay(menu: LcdMenuState): void {
+    this.fillRect(0, 0, SCREEN_W, 16, 3);
+    drawPixelText(this.setPixel, menu.screen.replace('_', ' '), 6, 5, 0, 1);
+    drawPixelText(this.setPixel, menu.statusBanner ?? 'USE SIDE PANEL OR D-PAD', 10, 44, 3, 1);
+    drawPixelText(this.setPixel, 'B:RETURN TO TITLE', 10, 126, 2, 1);
+  }
+
+  private renderBattle(
+    snap: GameSnapshot,
+    menu: LcdMenuState,
+    enableShake: boolean,
+    enableFlash: boolean
+  ): void {
+    // 1. Top HUD Bar (y: 0..15)
+    this.fillRect(0, 0, SCREEN_W, HUD_TOP_H, 3);
+    const p0 = snap.players[0];
+    const p1 = snap.players[1];
+
+    // Left (P1) and Right (P2) genre-aware stats
+    this.drawGenrePlayerHud(snap, p0, 2, false);
+    this.drawGenrePlayerHud(snap, p1, 108, true);
+
+    // Center Timer & Active ROM shortcodes
+    const secs = Math.ceil(snap.roundTimeLeft).toString().padStart(2, '0');
+    drawPixelText(this.setPixel, secs, 75, 1, 0, 1);
+    const gs = GAME_ROM_MAP[snap.gameRomId]?.shortName ?? 'G01';
+    const r1s = ROM_MAP[snap.rules.slot1]?.shortName ?? '---';
+    const r2s = ROM_MAP[snap.rules.slot2]?.shortName ?? '---';
+    const romPairTxt = `${gs}:${r1s}+${r2s}`;
+    const rw = measurePixelText(romPairTxt, 1);
+    drawPixelText(this.setPixel, romPairTxt, Math.floor((SCREEN_W - rw) / 2), 9, 1, 1);
+
+    // 2. Arena / World Rendering
+    const shakeX = enableShake && snap.screenShake > 0 ? Math.round(Math.sin(snap.tick * 2.1) * snap.screenShake) : 0;
+    const shakeY = enableShake && snap.screenShake > 0 ? Math.round(Math.cos(snap.tick * 2.7) * snap.screenShake) : 0;
+
+    const needsSplitForScroll =
+      menu.isLocalSplitMode &&
+      (snap.gameRomId === 'GAME_002' || snap.gameRomId === 'GAME_007' || snap.rules.darkFog);
+
+    if (needsSplitForScroll) {
+      this.renderViewport(snap, 0, 0, 79, shakeX, shakeY, menu.showHitboxes, menu.showMonsterPath);
+      this.renderViewport(snap, 1, 81, 79, shakeX, shakeY, menu.showHitboxes, menu.showMonsterPath);
+      this.fillRect(79, HUD_TOP_H, 2, ARENA_H, 3);
+    } else {
+      this.renderViewport(snap, menu.viewerId, 0, SCREEN_W, shakeX, shakeY, menu.showHitboxes, menu.showMonsterPath);
+    }
+
+    // RUN Slow-motion & Critical Kill pulse banner
+    if (snap.modeData?.runSlowMoTimer && snap.modeData.runSlowMoTimer > 0) {
+      this.fillRect(36, HUD_TOP_H + 6, 88, 11, 3);
+      drawPixelText(this.setPixel, 'ENTITY SLAIN!', 47, HUD_TOP_H + 8, 0, 1);
+    }
+
+    // Hit flash inversion
+    if (enableFlash && snap.screenFlash > 0.04) {
+      for (let i = 0; i < this.buffer.length; i++) {
+        this.buffer[i] = (3 - this.buffer[i]) as 0 | 1 | 2 | 3;
+      }
+    }
+
+    // RANDOM ROM banner
+    if (snap.randomBannerTimer > 0 && snap.lastRandomRomName) {
+      this.fillRect(16, 20, 128, 12, 3);
+      this.strokeRect(17, 21, 126, 10, 0);
+      const txt = `+ROM: ${snap.lastRandomRomName}`;
+      const tw = measurePixelText(txt, 1);
+      drawPixelText(this.setPixel, txt, Math.floor((SCREEN_W - tw) / 2), 24, 0, 1);
+    }
+
+    // 3. Bottom Action Strip (y: 136..143)
+    this.fillRect(0, 136, SCREEN_W, 8, 3);
+    const viewer = snap.players[menu.viewerId];
+    const activeAction = snap.rules.actions[viewer.selectedActionIndex] ?? 'TACKLE';
+    const grom = GAME_ROM_MAP[snap.gameRomId];
+    const bAction = snap.gameRomId === 'GAME_001'
+      ? (snap.rules.actions[0] === 'TACKLE' ? 'EVD' : 'TCK')
+      : grom.primaryActionLabel.slice(0, 4);
+    let botText = `A:${formatActionShort(activeAction)} B:${bAction}`;
+    if (snap.rules.actions.length > 1) {
+      botText += ' SEL';
+    }
+    if (viewer.maxAmmo > 0) {
+      botText += ` AM:${viewer.ammo}`;
+    } else if (snap.rules.timeSlowWhileStill) {
+      botText += ` TM:${Math.ceil(viewer.timeStamina * 33)}%`;
+    }
+    drawPixelText(this.setPixel, botText, 3, 138, 0, 1);
+
+    if (menu.networkStatusLabel) {
+      const nw = measurePixelText(menu.networkStatusLabel, 1);
+      drawPixelText(this.setPixel, menu.networkStatusLabel, SCREEN_W - nw - 3, 138, 1, 1);
+    }
+
+    // 4. Countdown / Round Result / Match Result overlays
+    if (menu.screen === 'COUNTDOWN') {
+      this.fillRect(42, 58, 76, 24, 3);
+      this.strokeRect(43, 59, 74, 22, 0);
+      const label = menu.countdownNum > 0 ? `${menu.countdownNum}` : 'GO!';
+      const lw = measurePixelText(label, 2);
+      drawPixelText(this.setPixel, label, Math.floor((SCREEN_W - lw) / 2), 65, 0, 2);
+    } else if (menu.screen === 'ROUND_RESULT' && snap.roundWinner !== null) {
+      this.fillRect(16, 52, 128, 34, 3);
+      this.strokeRect(17, 53, 126, 32, 0);
+      const winText =
+        snap.roundWinner === 'DRAW'
+          ? 'ROUND DRAW!'
+          : `P${snap.roundWinner + 1} WIN ROUND!`;
+      const ww = measurePixelText(winText, 1);
+      drawPixelText(this.setPixel, winText, Math.floor((SCREEN_W - ww) / 2), 60, 0, 1);
+      const reason = (snap.roundEndReason ?? '').slice(0, 24);
+      const rw2 = measurePixelText(reason, 1);
+      drawPixelText(this.setPixel, reason, Math.floor((SCREEN_W - rw2) / 2), 72, 1, 1);
+    } else if (menu.screen === 'MATCH_RESULT') {
+      this.fillRect(12, 42, 136, 54, 3);
+      this.strokeRect(13, 43, 134, 52, 0);
+      const w0 = snap.roundsWon[0];
+      const w1 = snap.roundsWon[1];
+      const champ = w0 > w1 ? 'P1 VICTORY!' : w1 > w0 ? 'P2 VICTORY!' : 'MATCH DRAW!';
+      const cw = measurePixelText(champ, 1);
+      drawPixelText(this.setPixel, champ, Math.floor((SCREEN_W - cw) / 2), 51, 0, 1);
+      const score = `${w0} - ${w1}`;
+      const sw = measurePixelText(score, 2);
+      drawPixelText(this.setPixel, score, Math.floor((SCREEN_W - sw) / 2), 63, 0, 2);
+      drawPixelText(this.setPixel, 'A:REMATCH  B:EXIT', 33, 83, 1, 1);
+    }
+  }
+
+  private drawGenrePlayerHud(snap: GameSnapshot, p: PlayerState, baseX: number, isRight: boolean): void {
+    const label = `P${p.id + 1}`;
+    if (snap.gameRomId === 'GAME_001') {
+      if (!isRight) {
+        drawPixelText(this.setPixel, label, 3, 2, 0, 1);
+        this.drawHpOrPts(p, 15, 2, snap.rules.victoryMode === 'POINTS', false);
+        for (let r = 0; r < 3; r++) {
+          this.fillRect(3 + r * 5, 10, 3, 3, r < snap.roundsWon[0] ? 0 : 2);
+        }
+      } else {
+        drawPixelText(this.setPixel, label, 147, 2, 0, 1);
+        this.drawHpOrPts(p, 114, 2, snap.rules.victoryMode === 'POINTS', true);
+        for (let r = 0; r < 3; r++) {
+          this.fillRect(142 + r * 5, 10, 3, 3, r < snap.roundsWon[1] ? 0 : 2);
+        }
+      }
+      return;
+    }
+
+    const num = Number(snap.gameRomId.replace('GAME_', ''));
+    let stat = `${p.points}`;
+    if (num >= 11) {
+      stat = formatModeHudStat(snap, p);
+    } else {
+      switch (snap.gameRomId) {
+        case 'GAME_002': {
+          const pct = Math.min(100, Math.max(0, Math.round((p.progress / 1000) * 100)));
+          stat = `${pct}%`;
+          break;
+        }
+        case 'GAME_003':
+          stat = `L${p.lap}/3`;
+          break;
+        case 'GAME_004':
+          stat = `${p.points}G`;
+          break;
+        case 'GAME_005':
+          stat = `${p.points}G S${p.seeds}`;
+          break;
+        case 'GAME_006':
+          stat = `${p.points}/5`;
+          break;
+        case 'GAME_007': {
+          const pct = Math.min(100, Math.max(0, Math.round((p.progress / 1000) * 100)));
+          stat = `${pct}%`;
+          break;
+        }
+        case 'GAME_008':
+          stat = p.carryingOreValue > 0 ? `${p.points}+${p.carryingOreValue}` : `${p.points}G`;
+          break;
+        case 'GAME_009':
+          stat = `${p.points}GL`;
+          break;
+        case 'GAME_010':
+          stat = `D${Math.round(p.progress / 10)}%`;
+          break;
+      }
+    }
+
+    const txt = `${label}:${stat}`;
+    if (!isRight) {
+      drawPixelText(this.setPixel, txt, baseX, 2, 0, 1);
+    } else {
+      const tw = measurePixelText(txt, 1);
+      drawPixelText(this.setPixel, txt, SCREEN_W - tw - 2, 2, 0, 1);
+    }
+  }
+
+  private drawHpOrPts(
+    p: PlayerState,
+    x: number,
+    y: number,
+    isPointsMode: boolean,
+    alignRight = false
+  ): void {
+    if (isPointsMode) {
+      const txt = `${p.points}PT`;
+      drawPixelText(this.setPixel, txt, x, y, 0, 1);
+      return;
+    }
+    const maxHearts = Math.min(5, p.maxHp);
+    for (let i = 0; i < maxHearts; i++) {
+      const idx = alignRight ? maxHearts - 1 - i : i;
+      const hx = x + idx * 7;
+      const filled = i < p.hp;
+      if (filled) {
+        this.fillRect(hx, y, 5, 5, 0);
+      } else {
+        this.strokeRect(hx, y, 5, 5, 1);
+      }
+    }
+  }
+
+  private renderViewport(
+    snap: GameSnapshot,
+    viewerId: 0 | 1,
+    vpX: number,
+    vpW: number,
+    shakeX: number,
+    shakeY: number,
+    showHitboxes: boolean,
+    showMonsterPath = false
+  ): void {
+    const viewer = snap.players[viewerId];
+    const camX =
+      vpW < SCREEN_W && snap.gameRomId !== 'GAME_002' && snap.gameRomId !== 'GAME_007'
+        ? Math.max(0, Math.min(ARENA_W - vpW, Math.round(viewer.x + viewer.w / 2 - vpW / 2)))
+        : 0;
+
+    let camY = 0;
+    if (snap.gameRomId === 'GAME_002') {
+      camY = Math.max(0, Math.min(SKI_COURSE_LEN - ARENA_H, Math.round(viewer.y - 36)));
+    } else if (snap.gameRomId === 'GAME_007') {
+      camY = Math.max(0, Math.min(CLIMB_TOWER_H - ARENA_H, Math.round(viewer.y - ARENA_H * 0.55)));
+    }
+
+    const scaleX = vpW < SCREEN_W && (snap.gameRomId === 'GAME_002' || snap.gameRomId === 'GAME_007')
+      ? 0.5
+      : 1;
+
+    const drawClippedRect = (rx: number, ry: number, rw: number, rh: number, tone: 0 | 1 | 2 | 3) => {
+      const adjX = scaleX === 1 ? rx - camX : rx * 0.5;
+      const adjW = scaleX === 1 ? rw : Math.max(1, Math.round(rw * 0.5));
+      const sx = Math.floor(adjX + vpX + shakeX);
+      const sy = Math.floor(ry - camY + HUD_TOP_H + shakeY);
+      const x0 = Math.max(vpX, sx);
+      const x1 = Math.min(vpX + vpW, sx + adjW);
+      const y0 = Math.max(HUD_TOP_H, sy);
+      const y1 = Math.min(HUD_TOP_H + ARENA_H, sy + rh);
+      for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+          this.setPixel(px, py, tone);
+        }
+      }
     };
 
-    // Motion ribbon for high speed ragdoll!
-    const spd = Math.hypot(p.vx, p.vy);
-    if (spd > 420) {
-      ctx.strokeStyle = brightCol;
-      ctx.globalAlpha = 0.32;
-      ctx.lineWidth = 18;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(n[RN_TORSO].x, n[RN_TORSO].y);
-      ctx.lineTo(n[RN_TORSO].x - p.vx * 0.06, n[RN_TORSO].y - p.vy * 0.06);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+    const drawClippedPixel = (px: number, py: number, tone: 0 | 1 | 2 | 3) => {
+      const adjX = scaleX === 1 ? px - camX : px * 0.5;
+      const sx = Math.floor(adjX + vpX + shakeX);
+      const sy = Math.floor(py - camY + HUD_TOP_H + shakeY);
+      if (sx >= vpX && sx < vpX + vpW && sy >= HUD_TOP_H && sy < HUD_TOP_H + ARENA_H) {
+        this.setPixel(sx, sy, tone);
+      }
+    };
+
+    const gameNum = Number(snap.gameRomId.replace('GAME_', ''));
+    if (gameNum >= 11) {
+      renderModeWorld(
+        snap,
+        viewerId,
+        vpX,
+        vpW,
+        {
+          setPixel: this.setPixel,
+          fillRect: this.fillRect.bind(this),
+          strokeRect: this.strokeRect.bind(this),
+          drawClippedRect,
+          drawClippedPixel,
+        },
+        showMonsterPath
+      );
     }
 
-    // Back limbs
-    limb(RN_PELVIS, RN_R_KNEE, 8, darkCol);
-    limb(RN_TORSO, RN_R_ELBOW, 7, darkCol);
-    limb(RN_R_ELBOW, RN_R_HAND, 6, '#F8FAFC');
+    // 1. Legacy Genre Background & World Terrain (GAME_001..GAME_010)
+    switch (snap.gameRomId) {
+      case 'GAME_001': {
+        const map = MAP_BY_ID[snap.mapId];
+        const broken = new Set(snap.brokenTiles);
+        for (let r = 0; r < GRID_ROWS; r++) {
+          for (let c = 0; c < GRID_COLS; c++) {
+            if (snap.rules.horizontalLoop && (c === 0 || c === GRID_COLS - 1) && r > 0 && r < GRID_ROWS - 1) {
+              if (r % 2 === 0) {
+                drawClippedRect(c * TILE_SIZE + (c === 0 ? 0 : 7), r * TILE_SIZE + 2, 1, 4, 1);
+              }
+              continue;
+            }
+            const t = map.grid[r][c];
+            if (t === 1) {
+              drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, 2);
+              drawClippedRect(c * TILE_SIZE + 1, r * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2, 3);
+            } else if (t === 2 && !broken.has(`${r},${c}`)) {
+              drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, 3);
+              drawClippedRect(c * TILE_SIZE + 2, r * TILE_SIZE + 2, 4, 4, 1);
+            } else if (t === 3) {
+              drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, 2, 2);
+              drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, 1, 3);
+            }
+          }
+        }
+        break;
+      }
 
-    // Spine / torso
-    limb(RN_TORSO, RN_PELVIS, 18, mainCol);
+      case 'GAME_002': {
+        // SKI slope rails + finish line + obstacles
+        drawClippedRect(0, 0, 6, SKI_COURSE_LEN, 2);
+        drawClippedRect(ARENA_W - 6, 0, 6, SKI_COURSE_LEN, 2);
+        for (let m = 100; m < SKI_FINISH_Y; m += 100) {
+          for (let x = 12; x < ARENA_W - 12; x += 16) {
+            drawClippedRect(x, m, 6, 1, 1);
+          }
+        }
+        // Checkered finish line
+        for (let x = 6; x < ARENA_W - 6; x += 8) {
+          drawClippedRect(x, SKI_FINISH_Y, 4, 4, 3);
+          drawClippedRect(x + 4, SKI_FINISH_Y + 4, 4, 4, 3);
+        }
+        for (const obs of snap.obstacles) {
+          if (obs.kind === 'TREE') {
+            drawClippedRect(obs.x + 2, obs.y, 4, 3, 3);
+            drawClippedRect(obs.x, obs.y + 3, 8, 3, 3);
+            drawClippedRect(obs.x + 3, obs.y + 6, 2, 2, 2);
+          } else if (obs.kind === 'ROCK') {
+            drawClippedRect(obs.x + 1, obs.y + 1, 6, 6, 2);
+            drawClippedRect(obs.x + 2, obs.y + 2, 4, 4, 3);
+          } else if (obs.kind === 'RAMP') {
+            drawClippedRect(obs.x, obs.y + 4, obs.w, 4, 2);
+            drawClippedRect(obs.x + 2, obs.y + 1, obs.w - 4, 3, 1);
+          }
+        }
+        break;
+      }
 
-    // Front limbs
-    limb(RN_PELVIS, RN_L_KNEE, 9, darkCol);
-    limb(RN_L_KNEE, RN_L_FOOT, 8, '#1E252E');
-    limb(RN_TORSO, RN_L_ELBOW, 8, mainCol);
-    limb(RN_L_ELBOW, RN_L_HAND, 6, '#F8FAFC');
+      case 'GAME_003': {
+        // RACE: perimeter wall + center island + start/finish line
+        drawClippedRect(0, 0, ARENA_W, 8, 3);
+        drawClippedRect(0, ARENA_H - 8, ARENA_W, 8, 3);
+        drawClippedRect(0, 0, 8, ARENA_H, 3);
+        drawClippedRect(ARENA_W - 8, 0, 8, ARENA_H, 3);
+        // Track edge dashes
+        for (let x = 14; x < ARENA_W - 14; x += 12) {
+          drawClippedRect(x, 20, 4, 1, 1);
+          drawClippedRect(x, 98, 4, 1, 1);
+        }
+        // Center island (x: 44..116, y: 36..84)
+        drawClippedRect(44, 36, 72, 48, 2);
+        drawClippedRect(47, 39, 66, 42, 3);
+        drawClippedRect(52, 44, 56, 32, 1);
+        // Start/Finish checkered strip at x=80, y=84..112
+        for (let py = 84; py < 112; py += 4) {
+          drawClippedRect(79, py, 2, 2, (py >> 2) % 2 === 0 ? 3 : 1);
+          drawClippedRect(81, py, 2, 2, (py >> 2) % 2 === 0 ? 1 : 3);
+        }
+        break;
+      }
 
-    // Head
-    ctx.fillStyle = '#F8FAFC';
-    ctx.strokeStyle = '#1E252E';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(n[RN_HEAD].x, n[RN_HEAD].y, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = mainCol;
-    ctx.beginPath(); ctx.arc(n[RN_HEAD].x + 3, n[RN_HEAD].y - 2, 5, 0, Math.PI * 2); ctx.fill();
+      case 'GAME_004': {
+        // FISHING: wooden pier (top), animated water (bottom), fish
+        drawClippedRect(0, 0, ARENA_W, 44, 1);
+        for (let px = 8; px < ARENA_W; px += 12) {
+          drawClippedRect(px, 8, 1, 36, 2);
+        }
+        drawClippedRect(0, 44, ARENA_W, 3, 3);
+        // Water waves
+        const waveShift = Math.floor(snap.tick / 12) % 8;
+        for (let wy = 56; wy < ARENA_H; wy += 14) {
+          for (let wx = 4 + ((wy + waveShift) % 12); wx < ARENA_W - 8; wx += 20) {
+            drawClippedRect(wx, wy, 6, 1, 1);
+          }
+        }
+        // Fishes
+        for (const f of snap.fishes) {
+          const fw = f.sizeClass === 3 ? 10 : f.sizeClass === 2 ? 7 : 4;
+          const fh = f.sizeClass === 3 ? 5 : f.sizeClass === 2 ? 4 : 2;
+          const tone: 0 | 1 | 2 | 3 = f.sizeClass === 3 ? 3 : 2;
+          drawClippedRect(f.x - fw / 2, f.y - fh / 2, fw, fh, tone);
+          const tailX = f.vx >= 0 ? f.x - fw / 2 - 2 : f.x + fw / 2;
+          drawClippedRect(tailX, f.y - 1, 2, 3, tone);
+        }
+        break;
+      }
+
+      case 'GAME_005': {
+        // FARM: stalls on left & right + 8 farm plots
+        drawClippedRect(0, 0, ARENA_W, 8, 2);
+        drawClippedRect(0, ARENA_H - 8, ARENA_W, 8, 2);
+        // Market stalls
+        drawClippedRect(6, 42, 14, 28, 2);
+        drawClippedRect(8, 44, 10, 24, 3);
+        drawClippedRect(140, 42, 14, 28, 2);
+        drawClippedRect(142, 44, 10, 24, 3);
+
+        for (const plot of snap.farmPlots) {
+          drawClippedRect(plot.x - 8, plot.y - 8, 16, 16, 1);
+          drawClippedRect(plot.x - 7, plot.y - 7, 14, 14, 0);
+          if (plot.stage === 1) {
+            for (let fy = -4; fy <= 4; fy += 4) {
+              drawClippedRect(plot.x - 5, plot.y + fy, 10, 1, 2);
+            }
+          } else if (plot.stage === 2) {
+            drawClippedRect(plot.x - 2, plot.y - 2, 4, 4, 2);
+          } else if (plot.stage === 3) {
+            drawClippedRect(plot.x - 4, plot.y - 4, 8, 8, 3);
+            drawClippedRect(plot.x - 2, plot.y - 2, 4, 4, 1);
+          }
+          if (plot.ownerId !== null) {
+            drawClippedRect(plot.x - 7, plot.y - 7, 3, 3, plot.ownerId === 0 ? 3 : 2);
+          }
+        }
+        break;
+      }
+
+      case 'GAME_006': {
+        // TENNIS: court border & center net
+        drawClippedRect(8, 8, ARENA_W - 16, 2, 3);
+        drawClippedRect(8, ARENA_H - 10, ARENA_W - 16, 2, 3);
+        drawClippedRect(8, 8, 2, ARENA_H - 16, 2);
+        drawClippedRect(ARENA_W - 10, 8, 2, ARENA_H - 16, 2);
+        for (let ny = 10; ny < ARENA_H - 10; ny += 4) {
+          drawClippedRect(79, ny, 2, 2, 3);
+        }
+        break;
+      }
+
+      case 'GAME_007': {
+        // CLIMB: side tower walls, summit flag, platforms
+        drawClippedRect(0, 0, 8, CLIMB_TOWER_H, 3);
+        drawClippedRect(ARENA_W - 8, 0, 8, CLIMB_TOWER_H, 3);
+        drawClippedRect(8, CLIMB_TOWER_H - 16, ARENA_W - 16, 16, 3);
+        // Summit line + flag
+        drawClippedRect(8, CLIMB_SUMMIT_Y, ARENA_W - 16, 2, 2);
+        drawClippedRect(78, CLIMB_SUMMIT_Y - 12, 2, 12, 3);
+        drawClippedRect(80, CLIMB_SUMMIT_Y - 12, 8, 5, 3);
+        for (const plat of snap.obstacles) {
+          if (plat.broken) continue;
+          drawClippedRect(plat.x, plat.y, plat.w, plat.h, 3);
+          drawClippedRect(plat.x + 1, plat.y + 1, plat.w - 2, 1, 1);
+        }
+        break;
+      }
+
+      case 'GAME_008': {
+        // MINING: top surface sell station & ore nodes
+        drawClippedRect(0, 0, ARENA_W, 24, 1);
+        drawClippedRect(0, 23, ARENA_W, 1, 3);
+        // Surface Sell zones left & right
+        drawClippedRect(18, 10, 22, 12, 2);
+        drawClippedRect(120, 10, 22, 12, 2);
+        for (const ore of snap.ores) {
+          if (ore.mined && !ore.droppedItem) continue;
+          if (ore.droppedItem) {
+            drawClippedRect(ore.x + 2, ore.y + 2, 4, 4, 3);
+            drawClippedPixel(ore.x + 3, ore.y + 3, 0);
+          } else {
+            drawClippedRect(ore.x, ore.y, TILE_SIZE, TILE_SIZE, 2);
+            const coreTone: 0 | 1 | 2 | 3 = ore.tier === 3 ? 0 : ore.tier === 2 ? 1 : 3;
+            drawClippedRect(ore.x + 2, ore.y + 2, 4, 4, coreTone);
+            if (ore.tier === 3) drawClippedPixel(ore.x + 3, ore.y + 3, 3);
+          }
+        }
+        break;
+      }
+
+      case 'GAME_009': {
+        // SOCCER: pitch lines & goal cages
+        drawClippedRect(8, 10, ARENA_W - 16, 1, 2);
+        drawClippedRect(8, ARENA_H - 11, ARENA_W - 16, 1, 2);
+        drawClippedRect(8, 10, 1, 30, 2);
+        drawClippedRect(8, 80, 1, 30, 2);
+        drawClippedRect(ARENA_W - 9, 10, 1, 30, 2);
+        drawClippedRect(ARENA_W - 9, 80, 1, 30, 2);
+        // Goals
+        drawClippedRect(1, 40, 7, 40, 1);
+        drawClippedRect(0, 40, 8, 2, 3);
+        drawClippedRect(0, 78, 8, 2, 3);
+        drawClippedRect(ARENA_W - 8, 40, 7, 40, 1);
+        drawClippedRect(ARENA_W - 8, 40, 8, 2, 3);
+        drawClippedRect(ARENA_W - 8, 78, 8, 2, 3);
+        // Center line & circle
+        drawClippedRect(79, 10, 2, ARENA_H - 20, 1);
+        drawClippedRect(72, 52, 16, 16, 1);
+        drawClippedRect(74, 54, 12, 12, 0);
+        break;
+      }
+
+      case 'GAME_010': {
+        // MAZE: 20x15 seeded symmetric mazeGrid
+        if (snap.mazeGrid) {
+          for (let r = 0; r < GRID_ROWS; r++) {
+            for (let c = 0; c < GRID_COLS; c++) {
+              const cell = snap.mazeGrid[r][c];
+              if (cell === 1) {
+                drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, 3);
+                drawClippedRect(c * TILE_SIZE + 1, r * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2, 2);
+              } else if (cell === 2) {
+                drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, 3);
+                drawClippedRect(c * TILE_SIZE + 2, r * TILE_SIZE + 2, 4, 4, 1);
+              } else if (cell === 3) {
+                const blink = (snap.tick >> 3) % 2 === 0;
+                drawClippedRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE, blink ? 3 : 1);
+                drawClippedRect(c * TILE_SIZE + 2, r * TILE_SIZE + 2, 4, 4, 0);
+              }
+            }
+          }
+        }
+        break;
+      }
+    }
+
+    // 2. Shared Rule Entities: BUILD blocks, Portals, Traps, Coins, Clones
+    for (const blk of snap.blocks) {
+      const bx = blk.x ?? blk.col * TILE_SIZE;
+      const by = blk.y ?? blk.row * TILE_SIZE;
+      drawClippedRect(bx, by, TILE_SIZE, TILE_SIZE, 3);
+      drawClippedRect(bx + 1, by + 1, TILE_SIZE - 2, TILE_SIZE - 2, blk.ownerId === 0 ? 1 : 2);
+    }
+
+    for (const pt of snap.portals) {
+      const blink = (snap.tick >> 2) % 2;
+      drawClippedRect(pt.x - 4, pt.y - 5, 8, 10, 3);
+      drawClippedRect(pt.x - 2, pt.y - 3, 4, 6, blink === 0 ? 0 : 1);
+      if (pt.pairIndex === 1) {
+        drawClippedPixel(pt.x, pt.y, 3);
+      }
+    }
+
+    for (const tr of snap.traps) {
+      drawClippedRect(tr.x - 3, tr.y - 3, 6, 6, 3);
+      drawClippedRect(tr.x - 1, tr.y - 1, 2, 2, 0);
+    }
+
+    for (const coin of snap.coins) {
+      const bob = Math.round(Math.sin(coin.bobPhase));
+      drawClippedRect(coin.x - 2, coin.y - 3 + bob, 4, 6, 3);
+      drawClippedRect(coin.x - 1, coin.y - 2 + bob, 2, 4, 0);
+    }
+
+    for (const cl of snap.clones) {
+      if ((snap.tick + cl.id) % 2 === 0) {
+        drawClippedRect(cl.x, cl.y, cl.w, cl.h, 1);
+        drawClippedRect(cl.x + 1, cl.y + 1, cl.w - 2, cl.h - 2, 2);
+      }
+    }
+
+    // 3. Balls (TENNIS / SOCCER)
+    for (const ball of snap.balls) {
+      if (snap.gameRomId === 'GAME_006') {
+        // Shadow on ground
+        drawClippedRect(ball.x - 2, ball.y - 1, 4, 2, 2);
+        // Elevated ball
+        const elevY = ball.y - ball.z * 0.45;
+        drawClippedRect(ball.x - 2, elevY - 2, 4, 4, 3);
+        drawClippedPixel(ball.x, elevY, 0);
+      } else {
+        // Soccer ball
+        drawClippedRect(ball.x - 3, ball.y - 3, 6, 6, 3);
+        drawClippedRect(ball.x - 2, ball.y - 2, 4, 4, 0);
+        drawClippedRect(ball.x - 1, ball.y - 1, 2, 2, 3);
+      }
+    }
+
+    // 4. Players (hide avatars on pure board/auction modes or dead/escaped players)
+    const hideAvatarMode = (gameNum >= 29 && gameNum <= 36) || gameNum === 44;
+    for (const p of snap.players) {
+      if (hideAvatarMode || !p.alive || p.escaped) continue;
+      if (p.hitFlashTimer > 0 && snap.tick % 2 === 0) continue;
+      if (snap.rules.darkFog && p.id !== viewerId) {
+        const dist = Math.hypot(
+          p.x + p.w / 2 - (viewer.x + viewer.w / 2),
+          p.y + p.h / 2 - (viewer.y + viewer.h / 2)
+        );
+        const visRad = viewer.lightFlashTimer > 0 ? 54 : 38;
+        if (dist > visRad && p.lightFlashTimer <= 0) {
+          continue;
+        }
+      }
+
+      const bodyTone: 0 | 1 | 2 | 3 = p.id === 0 ? 3 : 2;
+      const trimTone: 0 | 1 | 2 | 3 = p.id === 0 ? 0 : 3;
+      drawClippedRect(p.x, p.y, p.w, p.h, bodyTone);
+
+      if (snap.gameRomId === 'GAME_003') {
+        // Car heading indicator nose
+        const nx = p.x + p.w / 2 + Math.cos(p.angle) * 4;
+        const ny = p.y + p.h / 2 + Math.sin(p.angle) * 4;
+        drawClippedRect(nx - 1, ny - 1, 2, 2, trimTone);
+      } else {
+        const eyeY = p.gravityDir === 1 ? p.y + 2 : p.y + p.h - 4;
+        const eyeX = p.facing === 1 ? p.x + p.w - 4 : p.x + 1;
+        drawClippedRect(eyeX, eyeY, 3, 2, trimTone);
+      }
+
+      if (p.id === 1) {
+        drawClippedRect(p.x + 1, p.y + Math.floor(p.h / 2), p.w - 2, 1, 0);
+      }
+
+      if (p.stunTimer > 0) {
+        drawClippedRect(p.x, p.y - 3, p.w, 2, 1);
+      }
+      if (p.boostTimer > 0 && snap.tick % 2 === 0) {
+        drawClippedRect(p.x - p.facing * 3, p.y + 2, 2, p.h - 4, 2);
+      }
+
+      // Fishing rod & bobber
+      if (snap.gameRomId === 'GAME_004' && p.isFishing) {
+        const hx = p.x + p.w / 2;
+        const hy = p.y + 24;
+        for (let ly = p.y + p.h; ly < hy; ly += 2) {
+          drawClippedPixel(hx, ly, 2);
+        }
+        drawClippedRect(hx - 2, hy - 2, 4, 4, p.biteTimer > 0 ? 0 : 3);
+        if (p.biteTimer > 0) {
+          // Exclamation cue above player
+          drawClippedRect(p.x + 3, p.y - 9, 2, 5, 3);
+          drawClippedRect(p.x + 3, p.y - 3, 2, 2, 3);
+        }
+      }
+
+      // Racket swing arc in TENNIS
+      if (p.racketTimer > 0) {
+        const rx = p.id === 0 ? p.x + p.w : p.x - 6;
+        drawClippedRect(rx, p.y - 2, 6, p.h + 4, 3);
+      }
+
+      // Sword slash visual
+      if (p.swordTimer > 0) {
+        const sx = p.facing === 1 ? p.x + p.w : p.x - 10;
+        drawClippedRect(sx, p.y + 1, 10, 2, 3);
+        drawClippedRect(sx + (p.facing === 1 ? 2 : 0), p.y + 3, 8, 2, 1);
+      }
+
+      if (showHitboxes) {
+        drawClippedRect(p.x, p.y, p.w, 1, 3);
+        drawClippedRect(p.x, p.y + p.h - 1, p.w, 1, 3);
+      }
+    }
+
+    // 5. Bombs & Bullets & Particles
+    for (const b of snap.bombs) {
+      const flash = b.fuse < 0.6 && snap.tick % 4 < 2;
+      drawClippedRect(b.x, b.y, 6, 6, flash ? 0 : 3);
+      drawClippedRect(b.x + 1, b.y + 1, 4, 4, flash ? 3 : 2);
+      drawClippedPixel(b.x + 3, b.y - 1, 3);
+    }
+
+    for (const bul of snap.bullets) {
+      if (bul.isFreeze) {
+        drawClippedRect(bul.x - 1, bul.y - 1, 4, 4, 2);
+        drawClippedRect(bul.x, bul.y, 2, 2, 0);
+      } else {
+        drawClippedRect(bul.x, bul.y, bul.isShockwave ? 3 : 2, bul.isShockwave ? 3 : 2, 3);
+        drawClippedPixel(bul.x, bul.y, 0);
+      }
+    }
+
+    for (const pt of snap.particles) {
+      drawClippedRect(pt.x, pt.y, pt.size, pt.size, pt.tone);
+    }
+
+    // 6. Offscreen Opponent Distance Badge in Scrolling Modes (SKI / CLIMB)
+    if (snap.gameRomId === 'GAME_002' || snap.gameRomId === 'GAME_007') {
+      const other = snap.players[viewerId === 0 ? 1 : 0];
+      const relY = other.y - camY;
+      const badgeX = vpX + vpW - 44;
+      if (relY < 0) {
+        const distM = Math.max(1, Math.round((camY - other.y) / 10));
+        this.fillRect(badgeX, HUD_TOP_H + 2, 42, 9, 3);
+        drawPixelText(this.setPixel, `^P${other.id + 1} ${distM}M`, badgeX + 2, HUD_TOP_H + 4, 0, 1);
+      } else if (relY > ARENA_H) {
+        const distM = Math.max(1, Math.round((other.y - (camY + ARENA_H)) / 10));
+        this.fillRect(badgeX, HUD_TOP_H + ARENA_H - 11, 42, 9, 3);
+        drawPixelText(this.setPixel, `vP${other.id + 1} ${distM}M`, badgeX + 2, HUD_TOP_H + ARENA_H - 9, 0, 1);
+      }
+    }
+
+    // 7. DARK Fog-of-War overlay mask
+    if (snap.rules.darkFog) {
+      const adjPlayerX = scaleX === 1 ? viewer.x + viewer.w / 2 - camX : (viewer.x + viewer.w / 2) * 0.5;
+      const vcx = adjPlayerX + vpX + shakeX;
+      const vcy = viewer.y + viewer.h / 2 - camY + HUD_TOP_H + shakeY;
+      const radius = viewer.lightFlashTimer > 0 ? 54 : 38;
+      const rSq = radius * radius;
+      for (let py = HUD_TOP_H; py < HUD_TOP_H + ARENA_H; py++) {
+        for (let px = vpX; px < vpX + vpW; px++) {
+          const dx = px - vcx;
+          const dy = py - vcy;
+          const dSq = dx * dx + dy * dy;
+          if (dSq > rSq) {
+            this.setPixel(px, py, 3);
+          } else if (dSq > rSq * 0.72 && ((px + py) & 1) === 0) {
+            this.setPixel(px, py, 3);
+          }
+        }
+      }
+    }
   }
 
-  private renderWeapon(ctx: CanvasRenderingContext2D, weapon: WeaponId, mainCol: string, brightCol: string, swinging: boolean): void {
-    const ext = swinging ? 14 : 0;
-    ctx.strokeStyle = '#1E252E';
-    ctx.lineWidth = 2;
-    switch (weapon) {
-      case WeaponId.PAINT_PISTOL:
-        ctx.fillStyle = '#334155'; ctx.fillRect(8 + ext, -5, 22, 9);
-        ctx.fillStyle = mainCol; ctx.fillRect(18 + ext, -6, 10, 11);
-        break;
-      case WeaponId.INK_BLADE:
-        ctx.fillStyle = brightCol; ctx.beginPath(); ctx.moveTo(8 + ext, -4); ctx.lineTo(52 + ext, -2); ctx.lineTo(44 + ext, 4); ctx.lineTo(8 + ext, 3); ctx.closePath(); ctx.fill(); ctx.stroke();
-        break;
-      case WeaponId.BOUNCE_HAMMER:
-        ctx.fillStyle = '#475569'; ctx.fillRect(4 + ext, -2, 34, 5);
-        ctx.fillStyle = mainCol; ctx.fillRect(30 + ext, -14, 18, 28); ctx.strokeRect(30 + ext, -14, 18, 28);
-        break;
-      case WeaponId.ROLLER_DASH:
-        ctx.fillStyle = '#475569'; ctx.fillRect(6 + ext, -2, 26, 4);
-        ctx.fillStyle = mainCol; ctx.fillRect(28 + ext, -16, 12, 32); ctx.strokeRect(28 + ext, -16, 12, 32);
-        break;
-      case WeaponId.GRAVITY_BRUSH:
-        ctx.fillStyle = '#334155'; ctx.fillRect(6 + ext, -3, 30, 6);
-        ctx.fillStyle = '#818CF8'; ctx.beginPath(); ctx.arc(40 + ext, 0, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        break;
-      case WeaponId.INK_GRAPPLE:
-        ctx.fillStyle = '#1E293B'; ctx.fillRect(6 + ext, -5, 20, 10);
-        ctx.fillStyle = brightCol; ctx.beginPath(); ctx.moveTo(26 + ext, -6); ctx.lineTo(38 + ext, 0); ctx.lineTo(26 + ext, 6); ctx.closePath(); ctx.fill();
-        break;
-      case WeaponId.PAINT_CANNON:
-        ctx.fillStyle = '#1E293B'; ctx.fillRect(4 + ext, -10, 38, 20); ctx.strokeRect(4 + ext, -10, 38, 20);
-        ctx.fillStyle = mainCol; ctx.fillRect(36 + ext, -11, 8, 22);
-        break;
-      case WeaponId.SPIN_YOYO:
-        ctx.fillStyle = brightCol; ctx.beginPath(); ctx.arc(28 + ext, 0, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = mainCol; ctx.beginPath(); ctx.arc(28 + ext, 0, 4, 0, Math.PI * 2); ctx.fill();
-        break;
-      case WeaponId.INK_CHAINSAW:
-        ctx.fillStyle = '#334155'; ctx.fillRect(6 + ext, -6, 18, 12);
-        ctx.fillStyle = '#CBD5E1'; ctx.fillRect(24 + ext, -5, 28, 10); ctx.strokeRect(24 + ext, -5, 28, 10);
-        ctx.fillStyle = mainCol; ctx.fillRect(26 + ext, -2, 24, 4);
-        break;
-      case WeaponId.SPRING_GLOVE:
-        ctx.strokeStyle = '#EAB308'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(14 + ext * 0.5, -5); ctx.lineTo(20 + ext, 5); ctx.lineTo(28 + ext, 0); ctx.stroke();
-        ctx.fillStyle = mainCol; ctx.beginPath(); ctx.arc(34 + ext, 0, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        break;
-      case WeaponId.PAINT_DISC:
-        ctx.fillStyle = mainCol; ctx.beginPath(); ctx.arc(24 + ext, 0, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(24 + ext, 0, 5, 0, Math.PI * 2); ctx.stroke();
-        break;
-      case WeaponId.INK_VACUUM:
-        ctx.fillStyle = '#0F172A'; ctx.fillRect(6 + ext, -8, 22, 16);
-        ctx.fillStyle = '#38BDF8'; ctx.beginPath(); ctx.moveTo(28 + ext, -5); ctx.lineTo(42 + ext, -12); ctx.lineTo(42 + ext, 12); ctx.lineTo(28 + ext, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
-        break;
-      case WeaponId.INK_PILE_BUNKER:
-        ctx.fillStyle = '#1E293B'; ctx.fillRect(6 + ext, -9, 26, 18); ctx.strokeRect(6 + ext, -9, 26, 18);
-        ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.moveTo(32 + ext, -4); ctx.lineTo(54 + ext, 0); ctx.lineTo(32 + ext, 4); ctx.closePath(); ctx.fill();
-        break;
-      case WeaponId.FLUID_HOSE:
-        ctx.fillStyle = '#0F766E'; ctx.fillRect(6 + ext, -5, 28, 10);
-        ctx.fillStyle = brightCol; ctx.fillRect(32 + ext, -7, 10, 14); ctx.strokeRect(32 + ext, -7, 10, 14);
-        break;
-      case WeaponId.PAINT_BOOMERANG:
-        ctx.strokeStyle = brightCol; ctx.lineWidth = 6; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.arc(22 + ext, 0, 13, -1.1, 1.1); ctx.stroke();
-        break;
-      case WeaponId.GRAVITY_ANCHOR:
-        ctx.fillStyle = '#312E81'; ctx.fillRect(6 + ext, -3, 28, 6);
-        ctx.fillStyle = '#818CF8'; ctx.beginPath(); ctx.arc(36 + ext, 0, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        break;
+  private flushToCanvas(ctx: CanvasRenderingContext2D, paletteId: PaletteId, ghosting: boolean): void {
+    const palette = LCD_PALETTES[paletteId] ?? LCD_PALETTES.DMG_GREEN;
+    if (!this.imageData) {
+      this.imageData = ctx.createImageData(SCREEN_W, SCREEN_H);
     }
+    const data = this.imageData.data;
+    const len = SCREEN_W * SCREEN_H;
+
+    for (let i = 0; i < len; i++) {
+      const tone = this.buffer[i];
+      const [r, g, b] = palette.colors[tone];
+      const offset = i * 4;
+      if (ghosting && this.hasPrev) {
+        const prevTone = this.prevBuffer[i];
+        const [pr, pg, pb] = palette.colors[prevTone];
+        data[offset] = Math.round(r * 0.78 + pr * 0.22);
+        data[offset + 1] = Math.round(g * 0.78 + pg * 0.22);
+        data[offset + 2] = Math.round(b * 0.78 + pb * 0.22);
+      } else {
+        data[offset] = r;
+        data[offset + 1] = g;
+        data[offset + 2] = b;
+      }
+      data[offset + 3] = 255;
+    }
+
+    this.prevBuffer.set(this.buffer);
+    this.hasPrev = true;
+    ctx.putImageData(this.imageData, 0, 0);
   }
 }

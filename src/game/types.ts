@@ -1,1044 +1,797 @@
-export interface Vec2 {
-  x: number;
-  y: number;
+export const SCREEN_W = 160;
+export const SCREEN_H = 144;
+export const HUD_TOP_H = 16;
+export const HUD_BOT_H = 8;
+export const ARENA_W = 160;
+export const ARENA_H = 120; // y: 16..136 in screen space; local arena coords y: 0..120
+export const TILE_SIZE = 8;
+export const GRID_COLS = 20;
+export const GRID_ROWS = 15;
+
+export const FIXED_DT = 1 / 30;
+export const SERVER_TICK_MS = 20; // 50Hz / 20ms server simulation tick for low-lag multiplayer
+export const SERVER_DT = 0.02;
+export const ROUND_DURATION_SEC = 60;
+export const MATCH_DURATION_SEC = 300;
+export const ROUNDS_TO_WIN = 3;
+export const ROM_CHANGE_DURATION_SEC = 10;
+
+export const MAX_BULLETS_TOTAL = 24;
+export const MAX_BOMBS_PER_PLAYER = 2;
+export const MAX_BLOCKS_PER_PLAYER = 5;
+export const MAX_TRAPS_PER_PLAYER = 2;
+export const MAX_COPIES_PER_PLAYER = 2;
+export const MAX_PARTICLES_TOTAL = 40;
+export const MAX_COINS_TOTAL = 5;
+export const MONEY_TARGET_POINTS = 5;
+export const MAX_RUN_MONSTER_CLONES = 3;
+
+export type GameRomId =
+  | 'GAME_001' | 'GAME_002' | 'GAME_003' | 'GAME_004' | 'GAME_005'
+  | 'GAME_006' | 'GAME_007' | 'GAME_008' | 'GAME_009' | 'GAME_010'
+  | 'GAME_011' | 'GAME_012' | 'GAME_013' | 'GAME_014' | 'GAME_015'
+  | 'GAME_016' | 'GAME_017' | 'GAME_018' | 'GAME_019' | 'GAME_020'
+  | 'GAME_021' | 'GAME_022' | 'GAME_023' | 'GAME_024' | 'GAME_025'
+  | 'GAME_026' | 'GAME_027' | 'GAME_028' | 'GAME_029' | 'GAME_030'
+  | 'GAME_031' | 'GAME_032' | 'GAME_033' | 'GAME_034' | 'GAME_035'
+  | 'GAME_036' | 'GAME_037' | 'GAME_038' | 'GAME_039' | 'GAME_040'
+  | 'GAME_041' | 'GAME_042' | 'GAME_043' | 'GAME_044' | 'GAME_045'
+  | 'GAME_046' | 'GAME_047' | 'GAME_048' | 'GAME_049' | 'GAME_050';
+
+export type GameCategory =
+  | 'ACTION'
+  | 'SPORTS'
+  | 'RACING'
+  | 'WORK'
+  | 'DAILY LIFE'
+  | 'PUZZLE'
+  | 'HORROR'
+  | 'SURVIVAL'
+  | 'SPECIAL';
+
+export type GameSelectMode = 'HOST' | 'RANDOM' | 'VOTE';
+
+export type MatchTimePreset = 'QUICK' | 'NORMAL' | 'LONG' | 'CUSTOM';
+
+export type ShooterAimMode = 'MOVE_DIR' | 'AUTO_AIM' | 'MOUSE_AIM' | 'TOUCH_DIR';
+
+export type RomId =
+  | 'ROM_001' | 'ROM_002' | 'ROM_003' | 'ROM_004' | 'ROM_005'
+  | 'ROM_006' | 'ROM_007' | 'ROM_008' | 'ROM_009' | 'ROM_010'
+  | 'ROM_011' | 'ROM_012' | 'ROM_013' | 'ROM_014' | 'ROM_015'
+  | 'ROM_016' | 'ROM_017' | 'ROM_018' | 'ROM_019' | 'ROM_020'
+  | 'ROM_021' | 'ROM_022' | 'ROM_023' | 'ROM_024' | 'ROM_025'
+  | 'ROM_026' | 'ROM_027' | 'ROM_028' | 'ROM_029' | 'ROM_030';
+
+export type RomCategory = 'WEAPON' | 'PHYSICS' | 'FIELD' | 'RULE' | 'META' | 'SPECIAL';
+
+export type ActionId =
+  | 'TACKLE'
+  | 'EVADE'
+  | 'SHOOT'
+  | 'SWORD'
+  | 'BOMB'
+  | 'BUILD'
+  | 'GRAVITY_FLIP'
+  | 'PORTAL'
+  | 'CLONE'
+  | 'BOOST'
+  | 'TRAP'
+  | 'REPEL'
+  | 'STEAL'
+  | 'FREEZE'
+  | 'COPY';
+
+export type RuleEventType =
+  | 'ON_ATTACK'
+  | 'ON_HIT'
+  | 'ON_DAMAGE'
+  | 'ON_MOVE'
+  | 'ON_COLLISION'
+  | 'ON_SCORE'
+  | 'ON_COLLECT'
+  | 'ON_DROP'
+  | 'ON_BUILD'
+  | 'ON_DESTROY'
+  | 'ON_SELL'
+  | 'ON_CRAFT'
+  | 'ON_TURN_START'
+  | 'ON_TURN_END'
+  | 'ON_DEATH'
+  | 'ON_RESPAWN'
+  | 'ON_GAME_END';
+
+export type RuleObjectClass =
+  | 'PLAYER'
+  | 'ENEMY'
+  | 'NPC'
+  | 'ITEM'
+  | 'PROJECTILE'
+  | 'OBSTACLE'
+  | 'GOAL'
+  | 'ZONE'
+  | 'VEHICLE'
+  | 'BLOCK';
+
+export type VictoryMode = 'KO' | 'POINTS' | 'GOAL' | 'SCORE_TIME' | 'SURVIVAL' | 'ESCAPE';
+
+export type CameraMode = 'FIXED' | 'VERTICAL_SCROLL_INDEPENDENT' | 'TOP_DOWN_FOLLOW';
+
+export interface GameRomModule {
+  id: GameRomId;
+  num: number;
+  code: string;
+  name: string;
+  shortName: string;
+  category: GameCategory;
+  perspective: 'SIDE_2D' | 'TOP_DOWN' | 'VERTICAL_SCROLL' | 'BOARD';
+  cameraMode: CameraMode;
+  isTurnBased?: boolean;
+  isFlagship?: boolean;
+  description: string;
+  victoryText: string;
+  controlsText: string;
+  primaryActionLabel: string;
+  defaultRoundsToWin: number;
+  defaultDurationSec: number;
+  recommendedRules: RomId[];
+  iconBitmap: number[];
 }
 
-export type WeaponId =
-  | 'rocket'
-  | 'blackhole'
-  | 'solar'
-  | 'crescent'
-  | 'meteor'
-  | 'satellite'
-  | 'wormhole'
-  | 'comet'
-  | 'space_bat'
-  | 'gravity_hand'
-  | 'orbit'
-  | 'splitter'
-  | 'white_hole'
-  | 'telescope';
+export interface RomStatModifiers {
+  maxHpOverride?: number;
+  maxAmmo?: number;
+  ammoRegenSec?: number;
+  enableGrow?: boolean;
+  maxGrowScale?: number;
+  valueMultiplier?: number;
+  taxCost?: number;
+}
 
-export type MapId =
-  | 'orbital'
-  | 'rotating_belt'
-  | 'broken_planet'
-  | 'shattered_belt'
-  | 'orbital_highway'
-  | 'collision_zone'
-  | 'saturn_ring'
-  | 'lost_station'
-  | 'binary_star'
-  | 'dead_moon'
-  | 'event_horizon'
-  | 'hollow_planet'
-  | 'custom';
+export interface RomPhysicsModifiers {
+  iceFriction?: boolean;
+  allowGravityFlip?: boolean;
+  horizontalLoop?: boolean;
+  timeSlowWhileStill?: boolean;
+  attractObjects?: boolean;
+}
 
-export type GameMode =
-  | 'quick'
-  | 'survival'
-  | 'free'
-  | 'training'
-  | 'tutorial'
-  | 'meteor_ball'
-  | 'orbit_race'
-  | 'destruction_battle'
-  | 'cosmic_chaos'
-  | 'meteor_survival'
-  | 'custom_battle'
-  | 'sandbox';
+export interface RomAttackModifiers {
+  reflectCount?: number;
+  reverseDamageAndHeal?: boolean;
+  swapOnHit?: boolean;
+  breakBlocks?: boolean;
+}
 
-export type Difficulty = 'easy' | 'normal' | 'hard';
+export interface RomVictoryModifier {
+  mode: VictoryMode;
+  targetPoints?: number;
+}
 
-export type QualityLevel = 'POTATO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
+export interface RomInteraction {
+  partnerId: RomId;
+  title: string;
+  summary: string;
+}
 
-export type AsteroidKind =
-  | 'static'
-  | 'rotating'
-  | 'moving'
-  | 'destructible'
-  | 'ice'
-  | 'meteor'
-  | 'fragile'
-  | 'magnet'
-  | 'bounce'
-  | 'heavy'
-  | 'unbreakable'
-  | 'crystal'
-  | 'uranium'
-  | 'antigravity'
-  | 'dark_matter'
-  | 'hollow'
-  | 'moon';
+export interface RomModule {
+  id: RomId;
+  num: number;
+  code: string;
+  name: string;
+  shortName: string;
+  category: RomCategory;
+  isSpecial?: boolean;
+  description: string;
+  controls: string;
+  genreEffects: Partial<Record<GameRomId, string>>;
+  iconBitmap: number[]; // 8 rows of 8-bit masks
+  synergyIds: RomId[];
+  addedAction?: ActionId;
+  statModifiers?: RomStatModifiers;
+  physicsModifiers?: RomPhysicsModifiers;
+  attackModifiers?: RomAttackModifiers;
+  victoryModifier?: RomVictoryModifier;
+  excludeFromRandom?: boolean;
+  onActivate?: (rules: FusedRules) => void;
+  onDeactivate?: (rules: FusedRules) => void;
+  onEvent?: (eventType: string, payload: unknown) => void;
+}
 
-export type AsteroidMaterial =
-  | 'rock'
-  | 'iron'
-  | 'ice'
-  | 'metal'
-  | 'crystal'
-  | 'uranium'
-  | 'antigravity'
-  | 'dark_matter'
-  | 'hollow'
-  | 'rubber'
-  | 'dense'
-  | 'core';
+export interface RuleAdaptEntry {
+  romId: RomId;
+  compatible: boolean;
+  effectText: string;
+  fallbackText?: string;
+}
 
-export type MoveState = 'ATTACHED' | 'FREE_SPACE' | 'ORBITING' | 'RAGDOLL' | 'RESPAWNING';
-
-export type DisasterKind =
-  | 'meteor_shower'
-  | 'solar_storm'
-  | 'black_hole'
-  | 'planet_collision'
-  | 'zero_gravity'
-  | 'new_planet'
-  | 'moon_fall'
-  | 'chain_collision'
-  | 'solar_wind'
-  | 'gravity_shift'
-  | 'crystal_rain'
-  | 'space_freeze'
-  | 'second_universe';
-
-export type SpecialKoType =
-  | 'METEOR_KO'
-  | 'CHAIN_REACTION'
-  | 'ORBITAL_STRIKE'
-  | 'PLANET_BREAKER'
-  | 'LONG_SHOT'
-  | 'RETURN_TO_SENDER'
-  | 'COSMIC_DOMINO'
-  | 'LAST_HOPE';
-
-export type SupplyItemType =
-  | 'medkit'
-  | 'fuel_tank'
-  | 'gravity_battery'
-  | 'coolant'
-  | 'space_shield'
-  | 'mass_capsule'
-  | 'light_capsule'
-  | 'observation_data';
-
-export type SandboxTool =
-  | 'select'
-  | 'move'
-  | 'rotate'
-  | 'scale'
-  | 'push'
-  | 'spin'
-  | 'delete'
-  | 'duplicate'
-  | 'freeze'
-  | 'destroy'
-  | 'orbit'
-  | 'device_place'
-  | 'device_delete'
-  | 'device_rotate'
-  | 'device_duplicate'
-  | 'device_toggle';
-
-export type DeviceType =
-  | 'thruster'
-  | 'gyroscope'
-  | 'control_core'
-  | 'shield_generator'
-  | 'gravity_generator'
-  | 'tractor_beam'
-  | 'energy_core'
-  | 'repair_module';
-
-export type DeviceGravityMode = 'attract' | 'repel' | 'off';
-export type DeviceGyroMode = 'stabilize' | 'cw' | 'ccw' | 'stop';
-
-export interface AsteroidDevice {
-  id: string;
-  type: DeviceType;
-  asteroidId: string;
-  ownerId: string | null;
-  teamId?: string | null;
-  hp: number;
+export interface FusedRules {
+  gameRomId: GameRomId;
+  generatedTitle: string;
+  slot1: RomId;
+  slot2: RomId;
+  canonicalPair: [RomId, RomId];
+  activeRomIds: RomId[];
+  randomAddedIds: RomId[];
+  nullified: boolean;
+  victoryMode: VictoryMode;
+  victoryDescription: string;
+  basicControlsText: string;
+  specialControlsText: string;
+  disruptionText: string;
+  targetPoints: number;
   maxHp: number;
-  mass: number;
-  localX: number;
-  localY: number;
-  localAngle: number;
-  energyCost: number;
-  active: boolean;
-  cooldown: number;
-  fuel?: number;
-  maxFuel?: number;
-  burnTime?: number;
-  overheated?: boolean;
-  energy?: number;
-  maxEnergy?: number;
-  shield?: number;
-  maxShield?: number;
-  lastShieldHitAt?: number;
-  gravityMode?: DeviceGravityMode;
-  gyroMode?: DeviceGyroMode;
-  tractorTargetId?: string | null;
-  firing?: boolean;
+  maxAmmo: number;
+  ammoRegenSec: number;
+  enableGrow: boolean;
+  maxGrowScale: number;
+  iceFriction: boolean;
+  allowGravityFlip: boolean;
+  horizontalLoop: boolean;
+  timeSlowWhileStill: boolean;
+  darkFog: boolean;
+  reflectCount: number;
+  reverseDamageAndHeal: boolean;
+  swapOnHit: boolean;
+  breakBlocks: boolean;
+  enableMoneyCoins: boolean;
+  enableRandomMutation: boolean;
+  attractObjects: boolean;
+  valueMultiplier: number;
+  taxEnabled: boolean;
+  enableRandomItems: boolean;
+  actions: ActionId[]; // Available primary/rule actions
+  specialNotes: string[];
+  summaryLines: string[];
+  ruleAdaptations?: RuleAdaptEntry[];
 }
 
-export interface DeviceCapsuleState {
-  id: string;
-  type: DeviceType;
+export type MapId = 'CLASSIC_ARENA' | 'PLATFORM_TOWER' | 'FACTORY' | 'MIRROR_ROOM' | 'EMPTY_WORLD';
+
+export type TileType = 0 | 1 | 2 | 3;
+
+export interface MapDefinition {
+  id: MapId;
+  name: string;
+  shortName: string;
+  description: string;
+  spawns: [{ x: number; y: number }, { x: number; y: number }];
+  grid: TileType[][];
+}
+
+export interface PlayerInput {
+  seq: number;
+  left: boolean;
+  right: boolean;
+  up: boolean;
+  down: boolean;
+  a: boolean;
+  b: boolean;
+  select: boolean;
+  aimX?: number; // 0..160 optional canvas aim X
+  aimY?: number; // 0..120 optional canvas aim Y
+}
+
+export interface CloneHistoryFrame {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  radius: number;
-  angle: number;
-  ttl: number;
-}
-
-export interface CustomMapDevice {
-  id: string;
-  type: DeviceType;
-  asteroidId: string;
-  teamId?: string | null;
-  localX: number;
-  localY: number;
-  localAngle: number;
-  active?: boolean;
-  gravityMode?: DeviceGravityMode;
-  gyroMode?: DeviceGyroMode;
-}
-
-export type ScreenState =
-  | 'TITLE'
-  | 'PLAY_HUB'
-  | 'LOBBY'
-  | 'WEAPONS'
-  | 'SETTINGS'
-  | 'HOW_TO_PLAY'
-  | 'CUSTOM_MAPS'
-  | 'RECORDS'
-  | 'REPLAY'
-  | 'PLAYING'
-  | 'RESULTS';
-
-export interface AsteroidState {
-  id: string;
-  kind: AsteroidKind;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  angle: number;
-  omega: number;
-  /** Local polygon vertices normalized so outward edge normal is (dy, -dx). */
-  localVertices: Vec2[];
-  /** Bounding radius for broad-phase culling and collision */
-  radius: number;
-  /** Base position for moving asteroids */
-  baseX: number;
-  baseY: number;
-  moveAmpX: number;
-  moveAmpY: number;
-  moveSpeed: number;
-  movePhase: number;
-  /** Durability */
-  hp: number;
-  maxHp: number;
-  color: string;
-  rimColor: string;
-  craterSeed: number;
-  isFragment?: boolean;
-  /** v1.1 physical properties */
-  mass?: number;
-  material?: AsteroidMaterial;
-  splitDepth?: number;
-  maxSpeed?: number;
-  damageScale?: number;
-  breakable?: boolean;
-  attachable?: boolean;
-  orbitable?: boolean;
-  magnetRadius?: number;
-  bouncePower?: number;
-  /** True for meteors/boulders that can be blasted and hurled at enemies by shots */
-  knockable?: boolean;
-  /** True for arena meteor balls that respawn when knocked out-of-bounds */
-  isArenaMeteor?: boolean;
-  /** Player who last launched this rock (gets damage & KO credit for 8s) */
-  launchedById?: string | null;
-  launchTimer?: number;
-  launchGrace?: number;
-  lastHitAt?: number;
-  /** Tracks recent impact timestamps per player ID to prevent multi-frame hits */
-  playerHitCooldowns?: Record<string, number>;
-  /** For meteors/small shards with finite lifespan */
-  ttl?: number;
-  /** v1.3 Living Universe physical & chain-tracking fields */
-  inertia?: number;
-  friction?: number;
-  restitution?: number;
-  innerMaterial?: AsteroidMaterial;
-  coreMaterial?: AsteroidMaterial;
-  frozen?: boolean;
-  isHollow?: boolean;
-  innerRadius?: number;
-  hollowEntranceAngles?: number[];
-  /** Uranium energy explosion fuse */
-  uraniumFuse?: number;
-  uraniumChainDepth?: number;
-  /** Anti-gravity / dark matter local field radius */
-  fieldRadius?: number;
-  /** Chain KO attribution history */
-  originalAttackerId?: string | null;
-  chainCount?: number;
-  chainPath?: string[];
-  lastWeaponId?: WeaponId;
-  attackOriginX?: number;
-  attackOriginY?: number;
-  /** Sandbox optional orbital anchor */
-  orbitCenterId?: string | null;
-  orbitDist?: number;
-  orbitAngVel?: number;
-  orbitCurAngle?: number;
-  /** Last player who was standing on this asteroid (for PLANET BREAKER) */
-  lastAttachedPlayerId?: string | null;
-  lastAttachedAt?: number;
-  /** Ring-current flow (Saturn Ring map) */
-  isStreamMeteor?: boolean;
+  facing: 1 | -1;
+  gravityDir: 1 | -1;
+  scale: number;
+  actionTriggered?: ActionId | null;
 }
 
 export interface PlayerState {
-  id: string;
+  id: 0 | 1;
   name: string;
-  color: string;
   isCpu: boolean;
-  difficulty: Difficulty;
-  weaponId: WeaponId;
-
+  connected: boolean;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  /** Visual body angle (feet point along -up = down). */
-  angle: number;
-  aimAngle: number;
+  w: number;
+  h: number;
   facing: 1 | -1;
-
-  /** Explicit mutually-exclusive movement state */
-  moveState: MoveState;
-
-  /** Precision gravity adhesion state */
-  adhesionOn: boolean;
-  attachedAsteroidId: string | null;
-  attachedEdgeIndex: number;
-  edgeDist: number;
-  edgeLockTimer: number;
-  lockedFromEdge: number;
-  normalX: number;
-  normalY: number;
-  detachCooldown: number;
+  facingY: -1 | 0 | 1;
+  angle: number; // Used in RACE/GOLF/SHOOTER
+  speed: number;
+  gravityDir: 1 | -1;
   grounded: boolean;
-  /** Sliding velocity for ICE asteroids */
-  iceSlideVel?: number;
-
-  /** v1.1 Orbit movement state */
-  orbitAsteroidId: string | null;
-  orbitRadius: number;
-  orbitDir: 1 | -1;
-  orbitAngle: number;
-  orbitSpeed: number;
-  orbitCooldown: number;
-
-  /** Combat stats */
   hp: number;
   maxHp: number;
-  kos: number;
-  deaths: number;
-  lives: number;
-  damageDealt: number;
-  eliminated: boolean;
-  lastAttackerId: string | null;
-  lastHitAt: number;
-  respawnTimer: number;
-  invulnTimer: number;
-
-  /** Cooldowns and timers */
-  fireCooldown: number;
-  skillCooldown: number;
-  skillMaxCooldown: number;
-  dashCooldown: number;
-  dashTimer: number;
-
-  /** Weapon-specific states */
+  points: number; // Generic score/points/money/goals
+  lap: number;
+  checkpoint: number;
+  progress: number; // 0..1000 normalized progress
+  seeds: number;
+  carryingOreValue: number;
+  carryingOreCount: number;
+  fishCount: number;
+  fishingTimer: number;
+  biteTimer: number;
+  isFishing: boolean;
+  stunTimer: number;
+  stunImmunity: number;
   boostTimer: number;
-  solarHeat: number; // 0..3
-  slowTimer: number;
-  portalBoostTimer: number;
-  portalCooldown: number;
-  meteorChargeTimer: number;
-  meteorDashDirX: number;
-  meteorDashDirY: number;
-  cometDashTimer: number;
-  hammerSwingTimer: number;
-  hammerSwingAngle: number;
-  batSwingTimer?: number;
-  batSwingAngle?: number;
-  grabbedAsteroidId?: string | null;
-  orbitingMeteorIds?: string[];
-  orbitReleaseQueue?: number;
-  orbitReleaseTimer?: number;
-
-  /** Race progress */
-  checkpointIndex?: number;
-  raceFinishedAt?: number | null;
-
-  /** Satellite state */
-  satX: number;
-  satY: number;
-  satOrbitAngle: number;
-  satTargetAsteroidId: string | null;
-  satControlTimer: number;
-  satAutoFireCooldown: number;
-
-  /** Ragdoll state */
-  ragdollTimer: number;
-  ragdollSeverity: 'none' | 'stumble' | 'full';
-  ragdollSpin: number;
-
-  /** Visual locomotion phase */
-  walkPhase: number;
-  afterimageTimer: number;
+  ammo: number;
+  maxAmmo: number;
+  ammoTimer: number;
+  scale: number;
+  selectedActionIndex: number;
+  actionCooldown: number;
+  bCooldown: number;
+  swordTimer: number;
+  tackleTimer: number;
+  evadeTimer: number;
+  racketTimer: number;
+  invulnTimer: number;
   hitFlashTimer: number;
-
-  /** Last processed input sequence for client reconciliation */
-  lastInputSeq: number;
-  connected: boolean;
-
-  /** v1.3 Living Universe additions */
-  buffs?: Partial<Record<SupplyItemType, number>>;
-  shieldActive?: boolean;
-  emergencyThrusterCooldown?: number;
-  emergencyThrusterUsedThisRagdoll?: boolean;
-  ragdollElapsed?: number;
-  wallKickWindow?: number;
-  lastOrbitExitAt?: number;
-  lastOutOfBoundsRescueAt?: number;
-  nearOutOfBoundsFlag?: boolean;
-  invincible?: boolean;
-  inShadow?: boolean;
-  inStarHeat?: boolean;
-  attachedInnerWall?: boolean;
-  /** TELESCOPE special weapon states */
-  observationTimer?: number;
-  observationEmpowered?: boolean;
-  orbitAngleAccum?: number;
-  orbitLapsThisMatch?: number;
-  /** v1.4 Asteroid Engine: device inventory & piloting state */
-  deviceInventory?: DeviceType[];
-  selectedDeviceSlot?: number;
-  pilotingAsteroidId?: string | null;
-  pilotingCoreId?: string | null;
-  slingshotBoost?: number;
-  slingshotExitVx?: number;
-  slingshotExitVy?: number;
+  lightFlashTimer: number;
+  gravityCooldown: number;
+  portalCooldown: number;
+  swapCooldown: number;
+  timeStamina: number;
+  timeActive: boolean;
+  crouching: boolean;
+  alive: boolean;
+  escaped: boolean;
+  stamina: number;
+  carryKind?: string;
+  carryData?: number;
+  cursorX: number;
+  cursorY: number;
+  prevA: boolean;
+  prevB: boolean;
+  prevSelect: boolean;
+  prevUp: boolean;
+  prevDown: boolean;
+  prevLeft: boolean;
+  prevRight: boolean;
+  history: CloneHistoryFrame[];
 }
 
-export type ProjectileKind =
-  | 'rocket'
-  | 'gravity_orb'
-  | 'solar_bolt'
-  | 'solar_empowered'
-  | 'crescent'
-  | 'satellite_laser'
-  | 'wormhole_orb'
-  | 'comet_bolt'
-  | 'splitter_slash'
-  | 'white_hole_orb'
-  | 'star_shot';
-
-export interface ProjectileState {
-  id: string;
-  ownerId: string;
-  kind: ProjectileKind;
+export interface BulletEntity {
+  id: number;
+  ownerId: 0 | 1;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  radius: number;
-  damage: number;
-  knockback: number;
-  ttl: number;
-  maxTtl: number;
-  returning?: boolean;
-  hitIds: string[];
+  bouncesLeft: number;
+  canHitOwner: boolean;
+  life: number;
+  isShockwave?: boolean;
+  isFreeze?: boolean;
   portalCooldown: number;
-  color: string;
-  angle: number;
-  orbitAsteroidId?: string;
-  orbitAngle?: number;
-  orbitDir?: number;
-  reflectionsLeft?: number;
-  originX?: number;
-  originY?: number;
-  weaponId?: WeaponId;
-  empowered?: boolean;
-  asteroidDamage?: number;
-  prevX?: number;
-  prevY?: number;
+  copiedGen?: number;
 }
 
-export interface HazardField {
-  id: string;
-  kind:
-    | 'singularity'
-    | 'disaster_black_hole'
-    | 'solar_flare'
-    | 'ice_trail'
-    | 'shockwave'
-    | 'repulsion_field'
-    | 'gravity_shift'
-    | 'space_freeze'
-    | 'event_horizon'
-    | 'uranium_blast';
-  ownerId: string | null;
-  x: number;
-  y: number;
-  radius: number;
-  strength: number;
-  damage: number;
-  ttl: number;
-  maxTtl: number;
-  color: string;
-}
-
-export interface PortalPair {
-  id: string;
-  ownerId: string;
-  ax: number;
-  ay: number;
-  anx: number;
-  any: number;
-  bx: number;
-  by: number;
-  bnx: number;
-  bny: number;
-  radius: number;
-  ttl: number;
-  maxTtl: number;
-}
-
-export interface RaceCheckpoint {
-  x: number;
-  y: number;
-  radius: number;
-  asteroidId?: string;
-}
-
-export interface TutorialState {
-  stepIndex: number;
-  completedIds: string[];
-  allDone: boolean;
-  walkDistance: number;
-  sawDetach: boolean;
-  sawJump: boolean;
-  sawRecoil: boolean;
-  sawOrbit: boolean;
-  sawMeteorLaunch: boolean;
-  sawAsteroidBreak: boolean;
-}
-
-export interface DisasterState {
-  active: DisasterKind | null;
-  warning: DisasterKind | null;
-  warningTimer: number;
-  activeTimer: number;
-  nextTimer: number;
-  windDirX: number;
-  windDirY: number;
-  bannerText: string;
-}
-
-export interface StarLight {
-  id: string;
-  x: number;
-  y: number;
-  radius: number;
-  intensity: number;
-  gravityStrength?: number;
-  color: string;
-}
-
-export interface SupplyItemState {
-  id: string;
-  type: SupplyItemType;
+export interface BombEntity {
+  id: number;
+  ownerId: 0 | 1;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  radius: number;
-  angle: number;
-  ttl: number;
-  warningTimer: number; // >0 means spawning preview only
+  fuse: number;
+  gravityDir: 1 | -1;
+  portalCooldown: number;
+  copiedGen?: number;
+}
+
+export interface BuildBlockEntity {
+  id: number;
+  ownerId: 0 | 1;
+  col: number;
+  row: number;
+  x?: number; // World coords for scrolling modes (SKI/CLIMB)
+  y?: number;
+  hp: number;
+}
+
+export interface PortalEntity {
+  id: number;
+  ownerId: 0 | 1;
+  pairIndex: 0 | 1;
+  x: number;
+  y: number;
+}
+
+export interface CloneEntity {
+  id: number;
+  ownerId: 0 | 1;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  facing: 1 | -1;
+  gravityDir: 1 | -1;
+  life: number;
+  delayFrames: number;
+  swordTimer: number;
+  racketTimer: number;
+}
+
+export interface TrapEntity {
+  id: number;
+  ownerId: 0 | 1;
+  x: number;
+  y: number;
+  life: number;
+}
+
+export interface CoinEntity {
+  id: number;
+  x: number;
+  y: number;
+  bobPhase: number;
+}
+
+export interface BallEntity {
+  id: number;
+  x: number;
+  y: number;
+  z: number; // Height above court in TENNIS/GOLF/BOWLING
+  vx: number;
+  vy: number;
+  vz: number;
+  lastTouch: 0 | 1 | null;
+  bouncesOnSide: [number, number];
+  isCopy?: boolean;
+  life?: number;
   portalCooldown: number;
 }
 
-export interface InputState {
-  seq: number;
-  move: number; // -1..1
-  moveY: number; // -1..1
-  aimAngle: number;
-  aimDist: number;
-  jump: boolean;
-  fire: boolean;
-  skill: boolean;
-  dash: boolean;
-  toggleAdhesion: boolean;
-  orbitToggle: boolean;
-  adhesionWanted?: boolean;
-  emergencyThrust?: boolean;
-  surfaceGrab?: boolean;
-  /** v1.4 Asteroid Engine pilot & device controls */
-  pilotToggle?: boolean;
-  pilotThrust?: number; // -1 (reverse) .. 1 (forward)
-  pilotTurn?: number; // -1 (CCW) .. 1 (CW)
-  pilotBrake?: boolean;
-  placeDevice?: boolean;
-  placeAngle?: number;
-  cycleDeviceSlot?: boolean;
-  toggleDeviceActive?: boolean;
-}
-
-export interface MatchConfig {
-  mode: GameMode;
-  mapId: MapId;
-  maxPlayers: number;
-  cpuFill: boolean;
-  cpuDifficulty: Difficulty;
-  disastersEnabled: boolean;
-  trainingNoCooldown: boolean;
-  trainingCpuCount: number;
-  itemsEnabled?: boolean;
-  customMapData?: CustomMapData;
-  timeLimitSeconds?: number;
-  sandbox?: boolean;
-  sandboxOutOfBounds?: boolean;
-}
-
-export interface DamageEvent {
-  id: string;
+export interface FishEntity {
+  id: number;
   x: number;
   y: number;
-  amount: number;
-  targetId: string;
-  attackerId: string | null;
-  isCrit: boolean;
-  color: string;
+  vx: number;
+  vy: number;
+  sizeClass: 1 | 2 | 3; // 1=Small(1pt), 2=Med(3pt), 3=Big(5pt)
+  value: number;
+  portalCooldown: number;
 }
 
-export interface SimEvent {
-  type:
-    | 'shoot'
-    | 'skill'
-    | 'hit'
-    | 'ko'
-    | 'explosion'
-    | 'attach'
-    | 'detach'
-    | 'edge_snap'
-    | 'jump'
-    | 'dash'
-    | 'portal'
-    | 'disaster_warn'
-    | 'disaster_start'
-    | 'asteroid_break'
-    | 'ragdoll_bounce'
-    | 'victory'
-    | 'defeat'
-    | 'catch'
-    | 'orbit_enter'
-    | 'orbit_exit'
-    | 'meteor_clash'
-    | 'checkpoint'
-    | 'special_ko'
-    | 'item_pickup'
-    | 'item_spawn'
-    | 'reflect'
-    | 'uranium_warn'
-    | 'uranium_blast'
-    | 'shield_block'
-    | 'emergency_thrust'
-    | 'surface_grab'
-    | 'wall_kick'
-    | 'orbit_lap'
-    | 'observation_end'
-    | 'device_placed'
-    | 'device_destroyed'
-    | 'device_pickup'
-    | 'shield_break'
-    | 'pilot_enter'
-    | 'pilot_exit'
-    | 'slingshot_boost';
+export interface FarmPlotEntity {
+  id: number;
+  x: number;
+  y: number;
+  ownerId: 0 | 1 | null;
+  stage: 0 | 1 | 2 | 3; // 0=untilled, 1=tilled, 2=growing, 3=ripe
+  growthTimer: number;
+  value: number;
+}
+
+export interface OreNodeEntity {
+  id: number;
+  col: number;
+  row: number;
+  x: number;
+  y: number;
+  tier: 1 | 2 | 3; // 1=Coal(1), 2=Silver(3), 3=Gold(5)
+  value: number;
+  mined: boolean;
+  droppedItem?: boolean;
+  vx?: number;
+  vy?: number;
+  portalCooldown?: number;
+}
+
+export interface WorldObstacle {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'TREE' | 'ROCK' | 'RAMP' | 'WALL' | 'PLATFORM' | 'BREAKABLE' | 'FIRE' | 'TRASH' | 'BED' | 'CAT' | 'FOOD';
+  broken?: boolean;
+  hp?: number;
+  value?: number;
+  ownerId?: 0 | 1 | null;
+}
+
+export interface ParticleEntity {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  tone: 1 | 2 | 3;
+  size: 1 | 2;
+}
+
+// === v2.1 RUN & MULTI-GENRE DATA STRUCTURES ===
+
+export type RunStageId =
+  | 'LABORATORY'
+  | 'FOREST'
+  | 'SCHOOL'
+  | 'WAREHOUSE'
+  | 'BROKEN_FACTORY'
+  | 'INFINITE_CORRIDOR'
+  | 'CORRUPTED_WORLD';
+
+export type RunMonsterType = 'CHASER' | 'BREAKER' | 'FLYER' | 'GLITCH' | 'MIMIC';
+
+export type RunMode =
+  | 'NORMAL'
+  | 'MUTATION'
+  | 'IMMORTAL'
+  | 'HUNT'
+  | 'ENDLESS'
+  | 'PLAYER_MONSTER';
+
+export type MonsterAiState =
+  | 'PATROL'
+  | 'SEARCH'
+  | 'INVESTIGATE'
+  | 'CHASE'
+  | 'ATTACK'
+  | 'STUN'
+  | 'LOST'
+  | 'DEAD';
+
+export interface RunMonsterEntity {
+  id: number;
+  type: RunMonsterType;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  state: MonsterAiState;
+  targetPlayerId: 0 | 1 | null;
+  lastKnownX: number;
+  lastKnownY: number;
+  stunTimer: number;
+  attackCooldown: number;
+  teleportCooldown: number;
+  teleportWindup: number;
+  teleportTargetX: number;
+  teleportTargetY: number;
+  mimicCooldown: number;
+  speedBonus: number;
+  isClone: boolean;
+  isHumanControlled?: boolean;
+  path?: [number, number][];
+}
+
+export interface RunNoisePing {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  sourceId: 0 | 1 | null;
+}
+
+export interface NpcEntity {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  kind: 'CUSTOMER' | 'RESCUE' | 'CAT' | 'PASSENGER' | 'JUDGE' | 'CAR';
+  state: number; // e.g., 0=idle, 1=seeking/held, 2=done
+  timer: number;
+  targetX: number;
+  targetY: number;
+  value: number;
+}
+
+export interface ModeGenericItem {
+  id: number;
   x: number;
   y: number;
   vx?: number;
   vy?: number;
-  color?: string;
-  weaponId?: WeaponId;
-  playerId?: string;
-  attackerId?: string | null;
-  targetId?: string;
-  amount?: number;
-  disaster?: DisasterKind;
-  radius?: number;
-  text?: string;
-  specialKos?: SpecialKoType[];
-  itemType?: SupplyItemType;
-  chainCount?: number;
-  distance?: number;
-  longRangeMeteor?: boolean;
+  kind: string;
+  value: number;
+  ownerId: 0 | 1 | null;
+  state: number;
+  timer: number;
+  label?: string;
 }
 
-export interface WorldState {
+export interface TurnBasedState {
+  currentTurn: 0 | 1;
+  turnTimer: number;
+  selectedCell?: [number, number] | null;
+  board?: (string | number)[][];
+  cards?: { value: number; faceUp: boolean; matchedBy: 0 | 1 | null }[];
+  flippedIndices?: number[];
+  revealTimer?: number;
+  extraLabel?: string;
+  guessHistory?: { guess: string; exact: number; partial: number; ownerId: 0 | 1 }[];
+  secretCode?: string;
+  coolDowns?: [number, number];
+}
+
+export interface TetrisBoardState {
+  grids: [number[][], number[][]]; // 10 cols x 14 rows each
+  active: [
+    { kind: number; x: number; y: number; rot: number } | null,
+    { kind: number; x: number; y: number; rot: number } | null
+  ];
+  dropTimers: [number, number];
+  lines: [number, number];
+}
+
+export interface TerritoryState {
+  cols: number;
+  rows: number;
+  cells: number[]; // -1 = neutral, 0 = p1, 1 = p2
+}
+
+export interface ModeExtraState {
+  runStageId?: RunStageId;
+  runMode?: RunMode;
+  runMonsterType?: RunMonsterType;
+  runMonsterAiEnabled?: boolean;
+  runExitOpen?: boolean;
+  runKeyPos?: { x: number; y: number; collected: boolean };
+  runNoisePings?: RunNoisePing[];
+  runSlowMoTimer?: number;
+  runKillCount?: [number, number];
+  runBuffTimers?: [number, number];
+  heartbeatRate?: number; // 0..1
+  monsters?: RunMonsterEntity[];
+  npcs?: NpcEntity[];
+  items?: ModeGenericItem[];
+  turnState?: TurnBasedState;
+  tetris?: TetrisBoardState;
+  territory?: TerritoryState;
+  weatherKind?: 'NONE' | 'METEOR' | 'WIND' | 'FLOOD' | 'LIGHTNING';
+  weatherTimer?: number;
+  weatherDir?: number;
+  balanceTilt?: number; // -1..1
+  balanceStays?: [number, number];
+  towerBlocks?: { ownerId: 0 | 1; x: number; y: number; w: number; h: number }[];
+  towerHoldTimers?: [number, number];
+  golfHole?: [number, number];
+  golfStrokes?: [number, number];
+  golfFinished?: [boolean, boolean];
+  bowlingFrame?: number;
+  bowlingPins?: boolean[][]; // 10 pins per player
+  tugRopePos?: number; // -50..50
+  tugMeter?: [number, number];
+  hideSeeker?: 0 | 1;
+  hidePrepTimer?: number;
+  auctionItemValue?: number;
+  auctionBids?: [number, number];
+  auctionPhaseTimer?: number;
+  trainSwitches?: number[];
+  elevatorFloors?: [number, number];
+  hudNote?: string;
+}
+
+export interface SoundEvent {
+  type:
+    | 'jump'
+    | 'shoot'
+    | 'sword'
+    | 'deflect'
+    | 'bomb_place'
+    | 'explode'
+    | 'build'
+    | 'break'
+    | 'portal'
+    | 'gravity'
+    | 'clone'
+    | 'tackle'
+    | 'hit'
+    | 'heal'
+    | 'coin'
+    | 'swap'
+    | 'select'
+    | 'random_rom'
+    | 'boost'
+    | 'trap'
+    | 'freeze'
+    | 'score'
+    | 'heartbeat'
+    | 'monster_spot'
+    | 'turn_move'
+    | 'escape';
+}
+
+export interface GameSnapshot {
   tick: number;
-  timeElapsed: number;
-  timeRemaining: number;
-  phase: 'COUNTDOWN' | 'PLAYING' | 'ENDED';
-  countdown: number;
-  winnerId: string | null;
-  boundsRadius: number;
-  config: MatchConfig;
-  asteroids: AsteroidState[];
-  players: PlayerState[];
-  projectiles: ProjectileState[];
-  fields: HazardField[];
-  portals: PortalPair[];
-  disaster: DisasterState;
-  nextEntityId: number;
-  zeroGravityOverride: boolean;
-  checkpoints?: RaceCheckpoint[];
-  tutorial?: TutorialState;
-  meteorBallSpawnTimer?: number;
-  /** v1.3 Living Universe world state */
-  stars?: StarLight[];
-  items?: SupplyItemState[];
-  itemSpawnTimer?: number;
-  customSpawns?: Vec2[];
-  universeExpanded?: boolean;
-  streamMeteorTimer?: number;
-  sandboxPaused?: boolean;
-  sandboxTimeScale?: number;
-  /** v1.4 Asteroid Engine world state */
-  devices?: AsteroidDevice[];
-  deviceCapsules?: DeviceCapsuleState[];
-  deviceCapsuleTimer?: number;
-  devicesEnabled?: boolean;
-  sandboxInfiniteFuel?: boolean;
-  sandboxInfiniteEnergy?: boolean;
-  sandboxDeviceInvincible?: boolean;
+  gameRomId: GameRomId;
+  seed: number;
+  round: number;
+  roundsWon: [number, number];
+  roundsToWin: number;
+  roundTimeLeft: number;
+  matchTimeLeft: number;
+  mapId: MapId;
+  staticVersion?: number;
+  rules: FusedRules;
+  players: [PlayerState, PlayerState];
+  bullets: BulletEntity[];
+  bombs: BombEntity[];
+  blocks: BuildBlockEntity[];
+  portals: PortalEntity[];
+  clones: CloneEntity[];
+  traps: TrapEntity[];
+  coins: CoinEntity[];
+  balls: BallEntity[];
+  fishes: FishEntity[];
+  farmPlots: FarmPlotEntity[];
+  ores: OreNodeEntity[];
+  obstacles: WorldObstacle[];
+  mazeGrid?: number[][]; // 0=path, 1=wall, 2=breakable, 3=exit, 4=safezone
+  mazeExit?: { x: number; y: number };
+  modeData?: ModeExtraState;
+  goalCooldown: number;
+  serveOwner: 0 | 1;
+  particles: ParticleEntity[];
+  brokenTiles: string[];
+  randomBannerTimer: number;
+  lastRandomRomName: string | null;
+  screenShake: number;
+  screenFlash: number;
+  roundWinner: 0 | 1 | 'DRAW' | null;
+  roundEndReason: string | null;
+  events: SoundEvent[];
 }
 
-export interface RoomMemberInfo {
-  id: string;
-  name: string;
-  color: string;
-  weaponId: WeaponId;
-  ready: boolean;
-  isHost: boolean;
-  connected: boolean;
-  ping: number;
-}
+export type RoomPhase =
+  | 'LOBBY'
+  | 'GAME_SELECT'
+  | 'ROM_SELECT'
+  | 'FUSION'
+  | 'COUNTDOWN'
+  | 'BATTLE'
+  | 'ROUND_RESULT'
+  | 'ROM_CHANGE'
+  | 'MATCH_RESULT';
 
-export interface RoomSnapshot {
-  code: string;
-  hostId: string;
-  status: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'ENDED';
-  config: MatchConfig;
-  members: RoomMemberInfo[];
-  startTime: number | null;
-}
+export type CpuDifficulty = 'EASY' | 'NORMAL' | 'HARD' | 'EXPERT';
 
-export interface WeaponMasteryEntry {
-  xp: number;
-  kos: number;
-  uses: number;
-}
+export type PaletteId = 'DMG_GREEN' | 'POCKET_OLIVE' | 'LIGHT_CYAN' | 'HIGH_CONTRAST';
+export type ShellColorId = 'CLASSIC_GRAY' | 'ATOMIC_PURPLE' | 'MIDNIGHT_BLACK' | 'FOREST_GREEN' | 'SUNSET_YELLOW';
+export type TouchSizeId = 'SMALL' | 'MEDIUM' | 'LARGE';
+export type RenderQuality = 'HIGH' | 'ECO';
 
-export interface PlayerRecords {
-  meteorKos: number;
-  chainKos: number;
-  longestShot: number;
-  maxSpeed: number;
-  maxChainCount: number;
-  asteroidsDestroyed: number;
-  orbitUses: number;
-  specialKoCounts: Partial<Record<SpecialKoType, number>>;
-  achievements: string[];
-  titles: string[];
-  mastery: Partial<Record<WeaponId, WeaponMasteryEntry>>;
-  /** TELESCOPE unlock progress records */
-  longRangeMeteorKos?: number;
-  orbitLaps?: number;
-}
-
-export interface PlayerProgress {
-  totalKOs: number;
-  wins: number;
-  matchesPlayed: number;
-  playTimeSeconds: number;
-  unlockedWeapons: WeaponId[];
-  selectedWeapon: WeaponId;
-  playerName: string;
-  playerColor: string;
-  records?: PlayerRecords;
-  activeTitle?: string;
-}
-
-export interface Keybinds {
-  orbit: string;
-  adhesion: string;
-  dash: string;
-  jump: string;
-  grab?: string;
-  pilot?: string;
-  placeDevice?: string;
-  toggleDevice?: string;
+export interface KeyBindings {
+  left: string;
+  right: string;
+  up: string;
+  down: string;
+  a: string;
+  b: string;
+  select: string;
+  start: string;
 }
 
 export interface GameSettings {
-  masterVolume: number;
-  seVolume: number;
   bgmVolume: number;
-  quality: QualityLevel;
-  showDamageNumbers: boolean;
+  seVolume: number;
   screenShake: boolean;
-  showHitboxes: boolean;
-  cameraFollowRotation: boolean;
-  autoTouchControls: boolean;
-  controlMode: 'auto' | 'desktop' | 'touch';
-  debugMode?: boolean;
-  keybinds?: Keybinds;
-  replayEnabled?: boolean;
+  screenFlash: boolean;
+  lcdGhosting: boolean;
+  palette: PaletteId;
+  shellColor: ShellColorId;
+  touchSize: TouchSizeId;
+  renderQuality: RenderQuality;
+  showNetworkInfo: boolean;
+  shooterAimMode: ShooterAimMode;
+  keyBindings: KeyBindings;
 }
 
-export interface ReplayPlayerFrame {
-  id: string;
-  name: string;
-  color: string;
-  x: number;
-  y: number;
-  angle: number;
-  aimAngle: number;
-  hp: number;
-  ragdoll: boolean;
-  alive: boolean;
+export interface FusionCombinationRecord {
+  gameRomId: GameRomId;
+  rule1: RomId;
+  rule2: RomId;
+  title: string;
+  timestamp: number;
 }
-
-export interface ReplayAsteroidFrame {
-  id: string;
-  x: number;
-  y: number;
-  angle: number;
-  radius: number;
-  color: string;
-  rimColor: string;
-  verts: Vec2[];
-}
-
-export interface ReplayFrame {
-  t: number;
-  camX: number;
-  camY: number;
-  camZoom: number;
-  camAngle: number;
-  players: ReplayPlayerFrame[];
-  asteroids: ReplayAsteroidFrame[];
-  projectiles: Array<{ x: number; y: number; r: number; color: string }>;
-}
-
-export interface BestMomentClip {
-  label: string;
-  score: number;
-  focusPlayerId: string | null;
-  recordedAt: number;
-  frames: ReplayFrame[];
-}
-
-export interface CustomMapAsteroid {
-  id: string;
-  x: number;
-  y: number;
-  radius: number;
-  sides: number;
-  angle: number;
-  omega: number;
-  vx: number;
-  vy: number;
-  mass: number;
-  hp: number;
-  maxHp: number;
-  friction: number;
-  restitution: number;
-  material: AsteroidMaterial;
-  breakable: boolean;
-  attachable: boolean;
-  frozen: boolean;
-  isHollow: boolean;
-  localVertices?: Vec2[];
-}
-
-export interface CustomMapData {
-  id: string;
-  name: string;
-  author: string;
-  background: string;
-  boundsRadius: number;
-  stars: StarLight[];
-  asteroids: CustomMapAsteroid[];
-  spawns: Vec2[];
-  gravityWells: Array<{
-    id: string;
-    x: number;
-    y: number;
-    radius: number;
-    strength: number;
-    isBlackHole: boolean;
-  }>;
-  disastersEnabled: boolean;
-  itemsEnabled: boolean;
-  enabledDisasters: DisasterKind[];
-  devices?: CustomMapDevice[];
-  updatedAt: number;
-}
-
-export interface HudPlayerSnapshot {
-  id: string;
-  name: string;
-  color: string;
-  isCpu: boolean;
-  weaponId: WeaponId;
-  hp: number;
-  maxHp: number;
-  kos: number;
-  deaths: number;
-  lives: number;
-  damageDealt: number;
-  eliminated: boolean;
-  adhesionOn: boolean;
-  moveState: MoveState;
-  speed: number;
-  orbitSpeed: number;
-  canOrbit: boolean;
-  orbitAnchorWarning: boolean;
-  skillCooldown: number;
-  skillMaxCooldown: number;
-  dashCooldown: number;
-  solarHeat: number;
-  ragdoll: boolean;
-  respawnTimer: number;
-  x: number;
-  y: number;
-  connected: boolean;
-  checkpointIndex: number;
-  buffs?: Array<{ type: SupplyItemType; remaining: number }>;
-  shieldActive?: boolean;
-  emergencyThrusterCooldown?: number;
-  observationActive?: boolean;
-  observationTimer?: number;
-  observationEmpowered?: boolean;
-  inShadow?: boolean;
-  /** v1.4 Asteroid Engine HUD state */
-  deviceInventory?: DeviceType[];
-  selectedDeviceSlot?: number;
-  pilotingAsteroidId?: string | null;
-  pilotingCoreId?: string | null;
-  canPilot?: boolean;
-  slingshotBoost?: number;
-}
-
-export interface HudSnapshot {
-  phase: 'COUNTDOWN' | 'PLAYING' | 'ENDED';
-  countdown: number;
-  timeRemaining: number;
-  mode: GameMode;
-  mapId: MapId;
-  winnerId: string | null;
-  localId: string;
-  players: HudPlayerSnapshot[];
-  disasterWarning: DisasterKind | null;
-  disasterActive: DisasterKind | null;
-  disasterBanner: string;
-  disasterTimer: number;
-  zeroGravityOverride: boolean;
-  outOfBoundsDist: number;
-  ping: number;
-  isOnline: boolean;
-  connectionStatus: 'offline' | 'connected' | 'reconnecting' | 'disconnected';
-  killFeed: Array<{ id: string; text: string; color: string; ttl: number }>;
-  trainingNoCooldown: boolean;
-  checkpointCount: number;
-  tutorial?: TutorialState;
-  fps?: number;
-  asteroidCount?: number;
-  fragmentCount?: number;
-  /** v1.3 HUD info */
-  specialKoBanner?: { label: string; sub: string; color: string; ttl: number } | null;
-  recentChainCount?: number;
-  inspectedMaterial?: { name: string; hp: number; maxHp: number; color: string } | null;
-  boundsRadius?: number;
-  sandboxPaused?: boolean;
-  sandboxTimeScale?: number;
-  /** v1.4 Asteroid Engine pilot HUD summary */
-  devicesEnabled?: boolean;
-  deviceCount?: number;
-  pilotInfo?: {
-    asteroidId: string;
-    hp: number;
-    maxHp: number;
-    mass: number;
-    speed: number;
-    omega: number;
-    fuel: number;
-    maxFuel: number;
-    energy: number;
-    maxEnergy: number;
-    shield: number;
-    maxShield: number;
-    attachedDevices: number;
-    thrusterCount: number;
-    hasGyro: boolean;
-    thrustDirX: number;
-    thrustDirY: number;
-  } | null;
-  sandboxInfiniteFuel?: boolean;
-  sandboxInfiniteEnergy?: boolean;
-  sandboxDeviceInvincible?: boolean;
-}
-
-export const PLAYER_COLORS = [
-  '#38BDF8',
-  '#F97316',
-  '#A78BFA',
-  '#34D399',
-  '#FB7185',
-  '#FACC15',
-  '#60A5FA',
-  '#F472B6',
-];
-
-export const QUALITY_PRESETS: Record<
-  QualityLevel,
-  {
-    dprMax: number;
-    stars: number;
-    nebula: boolean;
-    maxParticles: number;
-    glow: boolean;
-    afterimages: boolean;
-    maxRagdolls: number;
-  }
-> = {
-  POTATO: { dprMax: 1, stars: 40, nebula: false, maxParticles: 40, glow: false, afterimages: false, maxRagdolls: 2 },
-  LOW: { dprMax: 1, stars: 90, nebula: false, maxParticles: 100, glow: false, afterimages: false, maxRagdolls: 4 },
-  MEDIUM: { dprMax: 1.5, stars: 160, nebula: true, maxParticles: 200, glow: true, afterimages: true, maxRagdolls: 6 },
-  HIGH: { dprMax: 2, stars: 260, nebula: true, maxParticles: 340, glow: true, afterimages: true, maxRagdolls: 8 },
-  ULTRA: { dprMax: 2.5, stars: 380, nebula: true, maxParticles: 520, glow: true, afterimages: true, maxRagdolls: 8 },
-};

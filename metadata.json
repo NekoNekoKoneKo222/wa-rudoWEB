@@ -1,6 +1,6 @@
 {
-  "name": "PAINT PHYSICS",
-  "description": "v1.0 FLUID IMPACT — 2D physical ink turf & ragdoll combo arena with server-authoritative online multiplayer, 8 weapons, 8 ink physics types, 4 modes, and 6 interactive maps.",
+  "name": "ROM MIX",
+  "description": "2つの仮想ROMカセットを合成してゲームのルールそのものを書き換えるオンライン対戦アクションゲーム。",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
