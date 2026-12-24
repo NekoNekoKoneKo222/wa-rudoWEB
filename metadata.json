@@ -1,6 +1,6 @@
 {
-  "name": "BLACKBOARD BATTLE",
-  "description": "学校の黒板を舞台にした2Dオンライン対戦アクションゲーム。チョークで戦い、地形を描き、黒板消しで相手の戦術を破壊せよ。",
+  "name": "PAINT PHYSICS",
+  "description": "v1.0 FLUID IMPACT — 2D physical ink turf & ragdoll combo arena with server-authoritative online multiplayer, 8 weapons, 8 ink physics types, 4 modes, and 6 interactive maps.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,11 +1,14 @@
 services:
   - type: web
-    name: blackboard-battle
+    name: paint-physics
     env: node
     plan: free
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: 22.14.0
