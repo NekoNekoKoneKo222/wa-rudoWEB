@@ -1,478 +1,407 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  BTN_DASH,
-  BTN_DIVE,
-  BTN_GRAB,
-  BTN_HEAVY,
-  BTN_JUMP,
-  BTN_LIGHT,
-  BTN_REEL_IN,
-  BTN_REEL_OUT,
-  BTN_ROPE,
-  BTN_SHOOT,
-  BTN_SPECIAL,
-  BTN_SURF,
-  BTN_TECH,
-  BTN_THROW,
-  TouchControlConfig,
-} from '../shared/types';
-import { PaintGameEngine } from '../game/engine';
+import { useRef, useState } from 'react';
+import type { TouchInputState } from '../game/client/GameEngine';
+import { useGameStore } from '../store/gameStore';
 
 interface TouchControlsProps {
-  engine: PaintGameEngine;
-  config: TouchControlConfig;
-  ropeActive?: boolean;
-  grabbingEnemy?: boolean;
-  surfing?: boolean;
-  grabCdRatio?: number;
+  touchRef: React.MutableRefObject<TouchInputState | null>;
 }
 
-/**
- * Ergonomic Twin-Stick Arena Layout (zero React re-renders during drag!)
- * - Left: Large MOVE stick + Dash, Ink Dive, Rope (contextual Reel+/Reel-), Surf
- * - Right: Large 360° AIM & AUTO-FIRE stick + JUMP, 攻撃, 特殊, 強, 受身, Grab/Throw
- */
-export function TouchControls({
-  engine,
-  config,
-  ropeActive = false,
-  grabbingEnemy = false,
-  surfing = false,
-  grabCdRatio = 0,
-}: TouchControlsProps) {
-  const [isTouchDevice, setIsTouchDevice] = useState(false);
+function haptic(ms = 10): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // Safari iOS ignores vibrate gracefully
+  }
+}
 
-  const moveRingRef = useRef<HTMLDivElement>(null);
-  const moveKnobRef = useRef<HTMLDivElement>(null);
-  const aimRingRef = useRef<HTMLDivElement>(null);
-  const aimKnobRef = useRef<HTMLDivElement>(null);
-  const movePtrId = useRef<number | null>(null);
-  const aimPtrId = useRef<number | null>(null);
-  const moveOrigin = useRef({ x: 0, y: 0 });
-  const aimOrigin = useRef({ x: 0, y: 0 });
-  const activeButtons = useRef<Map<number, number>>(new Map());
+export function TouchControls({ touchRef }: TouchControlsProps) {
+  const dimMode = useGameStore((s) => s.hud.dimMode);
+  const dimCooldown = useGameStore((s) => s.hud.dimCooldown);
+  const chargeRatio = useGameStore((s) => s.hud.chargeRatio);
+  const show = useGameStore((s) => s.settings.showTouchControls);
+  const canSteal = useGameStore((s) => Boolean(s.hud.stealPrompt));
+  const canPickup = useGameStore((s) => Boolean(s.hud.pickupPrompt));
 
-  useEffect(() => {
-    const detected =
-      typeof window !== 'undefined' &&
-      (navigator.maxTouchPoints > 0 ||
-        window.matchMedia?.('(pointer: coarse)').matches ||
-        /iPad|iPhone|iPod|Android/i.test(navigator.userAgent));
-    setIsTouchDevice(detected);
-  }, []);
+  const leftOrigin = useRef<{ id: number; x: number; y: number } | null>(null);
+  const rightOrigin = useRef<{ id: number; x: number; y: number } | null>(null);
+  const [leftZonePos, setLeftZonePos] = useState<{ x: number; y: number } | null>(null);
+  const [leftKnob, setLeftKnob] = useState({ x: 0, y: 0, active: false });
+  const [rightKnob, setRightKnob] = useState({ x: 0, y: 0, active: false, angleDeg: 0 });
+  const [pressedBtn, setPressedBtn] = useState<string | null>(null);
+  const [autoFireAim, setAutoFireAim] = useState(true);
 
-  useEffect(() => {
-    return () => {
-      engine.touchMoveX = 0;
-      engine.touchMoveY = 0;
-      engine.touchAimActive = false;
-      engine.touchButtons = 0;
-    };
-  }, [engine]);
+  if (!show) return null;
 
-  const visible = config.enabled === 'ON' || (config.enabled === 'AUTO' && isTouchDevice);
-  if (!visible) return null;
+  const MAX_R = 54;
+  const DEADZONE = 0.14;
+  const is3D = dimMode === '3D';
+  const accent = is3D
+    ? 'border-purple-300 bg-purple-600/75 text-white'
+    : 'border-sky-300 bg-sky-500/70 text-slate-950';
 
-  const syncButtons = () => {
-    let mask = 0;
-    for (const bit of activeButtons.current.values()) mask |= bit;
-    engine.touchButtons = mask;
-  };
-
-  const handleBtnDown = (bit: number) => (e: React.PointerEvent<HTMLButtonElement>) => {
+  // Floating dynamic left joystick inside entire left-lower quadrant
+  const onLeftStart = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    engine.audio.unlock();
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
-    activeButtons.current.set(e.pointerId, bit);
-    e.currentTarget.style.transform = 'scale(0.91)';
-    syncButtons();
-  };
-
-  const handleBtnUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    activeButtons.current.delete(e.pointerId);
-    e.currentTarget.style.transform = '';
-    syncButtons();
-  };
-
-  const handleMoveDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    engine.audio.unlock();
-    if (movePtrId.current !== null) return;
-    movePtrId.current = e.pointerId;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
+    if (leftOrigin.current) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
-    moveOrigin.current = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-    if (moveRingRef.current) moveRingRef.current.style.borderColor = 'rgba(255,255,255,0.75)';
-    updateMove(e.clientX, e.clientY);
+    const ox = e.clientX - rect.left;
+    const oy = e.clientY - rect.top;
+    leftOrigin.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    setLeftZonePos({ x: ox, y: oy });
+    setLeftKnob({ x: 0, y: 0, active: true });
+    haptic(6);
   };
 
-  const updateMove = (cx: number, cy: number) => {
-    const maxR = 54 * config.scale;
-    const dx = cx - moveOrigin.current.x;
-    const dy = cy - moveOrigin.current.y;
-    const dist = Math.hypot(dx, dy);
-    const deadzone = 6;
-    const clamped = Math.min(maxR, dist);
-    const ang = Math.atan2(dy, dx);
-    const kx = dist < deadzone ? 0 : Math.cos(ang) * clamped;
-    const ky = dist < deadzone ? 0 : Math.sin(ang) * clamped;
-    engine.touchMoveX = maxR > 0 ? Math.max(-1, Math.min(1, kx / maxR)) : 0;
-    engine.touchMoveY = maxR > 0 ? Math.max(-1, Math.min(1, ky / maxR)) : 0;
-    if (moveKnobRef.current) {
-      moveKnobRef.current.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
+  const onLeftMove = (e: React.PointerEvent) => {
+    if (!leftOrigin.current || leftOrigin.current.id !== e.pointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - leftOrigin.current.x;
+    const dy = e.clientY - leftOrigin.current.y;
+    const d = Math.hypot(dx, dy);
+    const clamped = Math.min(d, MAX_R);
+    const nx = d > 1 ? (dx / d) * clamped : 0;
+    const ny = d > 1 ? (dy / d) * clamped : 0;
+    setLeftKnob({ x: nx, y: ny, active: true });
+    if (touchRef.current) {
+      const rx = nx / MAX_R;
+      const rz = ny / MAX_R;
+      touchRef.current.moveX = Math.abs(rx) > DEADZONE ? rx : 0;
+      touchRef.current.moveZ = is3D && Math.abs(rz) > DEADZONE ? rz : 0;
+      // Optional quick jump when flicking UP hard in 2D mode
+      if (!is3D && rz < -0.82 && Math.abs(rx) < 0.55) {
+        touchRef.current.jumpPressed = true;
+      }
     }
   };
 
-  const handleMoveMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerId !== movePtrId.current) return;
-    e.preventDefault();
-    updateMove(e.clientX, e.clientY);
+  const onLeftEnd = (e: React.PointerEvent) => {
+    if (!leftOrigin.current || leftOrigin.current.id !== e.pointerId) return;
+    leftOrigin.current = null;
+    setLeftZonePos(null);
+    setLeftKnob({ x: 0, y: 0, active: false });
+    if (touchRef.current) {
+      touchRef.current.moveX = 0;
+      touchRef.current.moveZ = 0;
+    }
   };
 
-  const handleMoveUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerId !== movePtrId.current) return;
-    e.preventDefault();
-    movePtrId.current = null;
-    engine.touchMoveX = 0;
-    engine.touchMoveY = 0;
-    if (moveRingRef.current) moveRingRef.current.style.borderColor = 'rgba(255,255,255,0.28)';
-    if (moveKnobRef.current) moveKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-  };
-
-  const handleAimDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  // Smooth right 360-degree aim stick with deadzone & Railgun release support
+  const onRightStart = (e: React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    engine.audio.unlock();
-    if (aimPtrId.current !== null) return;
-    aimPtrId.current = e.pointerId;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* noop */ }
+    if (rightOrigin.current) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
-    aimOrigin.current = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-    engine.touchAimActive = true;
-    activeButtons.current.set(e.pointerId, BTN_SHOOT);
-    if (aimRingRef.current) aimRingRef.current.style.borderColor = 'rgba(255,133,102,0.95)';
-    syncButtons();
-    updateAim(e.clientX, e.clientY);
-  };
-
-  const updateAim = (cx: number, cy: number) => {
-    const maxR = 54 * config.scale;
-    const dx = cx - aimOrigin.current.x;
-    const dy = cy - aimOrigin.current.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 8) {
-      engine.touchAimAngle = Math.atan2(dy, dx);
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    rightOrigin.current = { id: e.pointerId, x: cx, y: cy };
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const d = Math.hypot(dx, dy);
+    setRightKnob({ x: 0, y: 0, active: true, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI });
+    if (touchRef.current) {
+      touchRef.current.aimActive = true;
+      if (d > 8) {
+        touchRef.current.aimX = dx / d;
+        touchRef.current.aimY = -dy / d;
+      }
+      if (autoFireAim) {
+        touchRef.current.firing = true;
+        touchRef.current.shootPressed = true;
+      }
     }
-    const clamped = Math.min(maxR, dist);
-    const ang = Math.atan2(dy, dx);
-    const kx = Math.cos(ang) * clamped;
-    const ky = Math.sin(ang) * clamped;
-    if (aimKnobRef.current) {
-      aimKnobRef.current.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
+    haptic(6);
+  };
+
+  const onRightMove = (e: React.PointerEvent) => {
+    if (!rightOrigin.current || rightOrigin.current.id !== e.pointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - rightOrigin.current.x;
+    const dy = e.clientY - rightOrigin.current.y;
+    const d = Math.hypot(dx, dy);
+    const clamped = Math.min(d, MAX_R);
+    const nx = d > 1 ? (dx / d) * clamped : 0;
+    const ny = d > 1 ? (dy / d) * clamped : 0;
+    setRightKnob({ x: nx, y: ny, active: true, angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI });
+    if (touchRef.current && d > 8) {
+      touchRef.current.aimX = dx / d;
+      touchRef.current.aimY = -dy / d;
+      touchRef.current.aimActive = true;
+      if (autoFireAim && d > 14) {
+        if (!touchRef.current.firing) touchRef.current.shootPressed = true;
+        touchRef.current.firing = true;
+      }
     }
   };
 
-  const handleAimMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerId !== aimPtrId.current) return;
-    e.preventDefault();
-    updateAim(e.clientX, e.clientY);
+  const onRightEnd = (e: React.PointerEvent) => {
+    if (!rightOrigin.current || rightOrigin.current.id !== e.pointerId) return;
+    rightOrigin.current = null;
+    setRightKnob({ x: 0, y: 0, active: false, angleDeg: 0 });
+    if (touchRef.current && autoFireAim) {
+      touchRef.current.firing = false;
+      touchRef.current.shootReleased = true;
+    }
   };
 
-  const handleAimUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerId !== aimPtrId.current) return;
+  const tapAction = (key: string, field: keyof TouchInputState) => (e: React.PointerEvent) => {
     e.preventDefault();
-    aimPtrId.current = null;
-    engine.touchAimActive = false;
-    activeButtons.current.delete(e.pointerId);
-    if (aimRingRef.current) aimRingRef.current.style.borderColor = 'rgba(255,133,102,0.55)';
-    syncButtons();
-    if (aimKnobRef.current) aimKnobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+    e.stopPropagation();
+    setPressedBtn(key);
+    haptic(12);
+    if (touchRef.current) {
+      (touchRef.current as unknown as Record<string, boolean>)[field] = true;
+    }
   };
 
-  const stickSz = Math.round(142 * config.scale);
-  const btnSz = Math.round(54 * config.scale);
-  const bottomPx = Math.max(18, 28 - config.offsetY);
-  const edgePx = Math.max(14, 24 + config.spreadX * 0.5);
+  const releaseVisual = () => setPressedBtn(null);
 
-  const btnBase =
-    'game-playfield-lock pointer-events-auto rounded-full font-display font-bold text-white border border-white/30 flex items-center justify-center select-none will-change-transform shadow-[0_4px_14px_rgba(0,0,0,0.35)] transition-transform duration-75';
+  const btnScale = (key: string) => (pressedBtn === key ? 'scale-95 brightness-125' : 'scale-100');
 
   return (
     <div
-      className="fixed inset-0 z-25 pointer-events-none safe-area-inset game-playfield-lock"
-      style={{ opacity: config.opacity }}
+      className="game-touch-surface fixed inset-0 pointer-events-none z-20"
+      style={{
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+      onContextMenu={(e) => e.preventDefault()}
     >
-      {/* LEFT THUMB ZONE: Ergonomic MOVE Stick + compact utility arc */}
+      {/* Dynamic Floating Left Joystick Zone (thumb lands anywhere in bottom-left region) */}
       <div
-        className="absolute pointer-events-none"
-        style={{
-          left: `${edgePx}px`,
-          bottom: `${bottomPx}px`,
-          width: stickSz + btnSz * 2 + 24,
-          height: stickSz + btnSz * 2 + 12,
-        }}
+        className="pointer-events-auto absolute bottom-0 left-0 w-[34vw] max-w-[340px] h-[46vh] max-h-[340px] game-touch-surface"
+        onPointerDown={onLeftStart}
+        onPointerMove={onLeftMove}
+        onPointerUp={onLeftEnd}
+        onPointerCancel={onLeftEnd}
       >
-        {/* Contextual Rope Reel controls when attached */}
-        {ropeActive && (
-          <>
-            <button
-              onPointerDown={handleBtnDown(BTN_REEL_IN)}
-              onPointerUp={handleBtnUp}
-              onPointerCancel={handleBtnUp}
-              className={`${btnBase} absolute bg-[#0284C7]/90`}
-              style={{
-                width: Math.round(btnSz * 0.9),
-                height: Math.round(btnSz * 0.9),
-                left: Math.round(stickSz * 0.04),
-                top: 0,
-                fontSize: Math.round(10 * config.scale),
-              }}
-            >
-              REEL+
-            </button>
-            <button
-              onPointerDown={handleBtnDown(BTN_REEL_OUT)}
-              onPointerUp={handleBtnUp}
-              onPointerCancel={handleBtnUp}
-              className={`${btnBase} absolute bg-[#0369A1]/90`}
-              style={{
-                width: Math.round(btnSz * 0.9),
-                height: Math.round(btnSz * 0.9),
-                left: Math.round(stickSz * 0.04) + Math.round(btnSz * 0.98),
-                top: 0,
-                fontSize: Math.round(10 * config.scale),
-              }}
-            >
-              REEL-
-            </button>
-          </>
-        )}
-
-        {/* Dash button (upper-right of move stick) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_DASH)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#0EA5E9]/82`}
-          style={{
-            width: btnSz,
-            height: btnSz,
-            left: Math.round(stickSz * 0.72),
-            bottom: Math.round(stickSz * 0.94),
-            fontSize: Math.round(13 * config.scale),
-          }}
-        >
-          DASH
-        </button>
-
-        {/* Ink Dive button (above move stick) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_DIVE)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#1E293B]/85`}
-          style={{
-            width: Math.round(btnSz * 0.92),
-            height: Math.round(btnSz * 0.92),
-            left: Math.round(stickSz * 0.08),
-            bottom: Math.round(stickSz * 0.98),
-            fontSize: Math.round(12 * config.scale),
-          }}
-        >
-          潜伏
-        </button>
-
-        {/* Rope Shoot / Release button (beside move stick upper-right) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_ROPE)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute ${ropeActive ? 'bg-[#38BDF8]/92 text-slate-950' : 'bg-[#0891B2]/86'}`}
-          style={{
-            width: Math.round(btnSz * 0.92),
-            height: Math.round(btnSz * 0.92),
-            left: stickSz + 10,
-            bottom: Math.round(stickSz * 0.42),
-            fontSize: Math.round(11 * config.scale),
-          }}
-        >
-          ROPE
-        </button>
-
-        {/* Ink Surf button (tucked beside move stick base) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_SURF)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute ${surfing ? 'bg-[#10B981]/95' : 'bg-[#0F766E]/86'}`}
-          style={{
-            width: Math.round(btnSz * 0.9),
-            height: Math.round(btnSz * 0.9),
-            left: stickSz + 10,
-            bottom: 2,
-            fontSize: Math.round(11 * config.scale),
-          }}
-        >
-          SURF
-        </button>
-
-        {/* Large MOVE Stick */}
         <div
-          ref={moveRingRef}
-          onPointerDown={handleMoveDown}
-          onPointerMove={handleMoveMove}
-          onPointerUp={handleMoveUp}
-          onPointerCancel={handleMoveUp}
-          className="game-playfield-lock pointer-events-auto absolute bottom-0 left-0 rounded-full bg-[#0F1419]/52 border-2 border-white/28 flex items-center justify-center"
-          style={{ width: stickSz, height: stickSz }}
+          className={`absolute -translate-x-1/2 -translate-y-1/2 w-36 h-36 rounded-full border-2 flex items-center justify-center transition-opacity duration-100 ${
+            leftKnob.active
+              ? is3D
+                ? 'border-purple-300/70 bg-purple-950/35 opacity-100'
+                : 'border-sky-300/70 bg-slate-950/40 opacity-100'
+              : 'border-white/25 bg-slate-950/35 opacity-80'
+          }`}
+          style={{
+            left: leftZonePos ? leftZonePos.x : 104,
+            top: leftZonePos ? leftZonePos.y : 'calc(100% - 104px)',
+          }}
         >
-          {/* Crosshair direction ticks */}
-          <div className="absolute inset-3 rounded-full border border-dashed border-white/15 pointer-events-none" />
-          <span className="absolute bottom-2 text-[10px] font-mono-tabular font-bold tracking-widest text-white/55 pointer-events-none">MOVE</span>
+          <span className="text-[10px] font-display font-bold tracking-widest text-white/55 absolute top-2.5">
+            {is3D ? 'X / Z 移動' : '← 移動 →'}
+          </span>
+          {!is3D && (
+            <span className="text-[9px] font-display text-sky-200/50 absolute bottom-2">
+              上フリック: JUMP
+            </span>
+          )}
           <div
-            ref={moveKnobRef}
-            className="rounded-full bg-white/85 border-2 border-slate-900/50 shadow-lg pointer-events-none will-change-transform"
-            style={{ width: Math.round(stickSz * 0.42), height: Math.round(stickSz * 0.42) }}
+            className={`w-16 h-16 rounded-full border-2 ${accent} shadow-lg`}
+            style={{ transform: `translate(${leftKnob.x}px, ${leftKnob.y}px)` }}
           />
         </div>
       </div>
 
-      {/* RIGHT THUMB ZONE: Large Twin-Stick AIM/FIRE + 4-Button Arc */}
-      <div
-        className="absolute pointer-events-none"
-        style={{ right: `${edgePx}px`, bottom: `${bottomPx}px`, width: stickSz + btnSz * 2 + 12, height: stickSz + btnSz + 18 }}
-      >
-        {/* JUMP (top-right, largest button) */}
+      {/* Left Upper Utility Cluster: SHIFT (Hero Action) / DASH / FLATTEN */}
+      <div className="pointer-events-auto absolute left-5 bottom-[210px] flex flex-col gap-2.5">
         <button
-          onPointerDown={handleBtnDown(BTN_JUMP)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#10B981]/88`}
-          style={{
-            width: Math.round(btnSz * 1.18),
-            height: Math.round(btnSz * 1.18),
-            right: Math.round(stickSz * 0.08),
-            top: 0,
-            fontSize: Math.round(15 * config.scale),
-          }}
-        >
-          JUMP
-        </button>
-
-        {/* 攻撃 Melee (upper-left arc) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_LIGHT)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#0066FF]/88`}
-          style={{
-            width: btnSz,
-            height: btnSz,
-            right: Math.round(stickSz * 0.88),
-            top: Math.round(btnSz * 0.16),
-            fontSize: Math.round(13 * config.scale),
-          }}
-        >
-          攻撃
-        </button>
-
-        {/* 特殊 Special (left-mid arc) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_SPECIAL)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#A855F7]/85`}
-          style={{
-            width: btnSz,
-            height: btnSz,
-            right: stickSz + 14,
-            bottom: Math.round(stickSz * 0.42),
-            fontSize: Math.round(13 * config.scale),
-          }}
-        >
-          特殊
-        </button>
-
-        {/* 受け身 Tech & Heavy combined comfortably (lower-left arc) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_HEAVY)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#F59E0B]/88`}
-          style={{
-            width: Math.round(btnSz * 0.94),
-            height: Math.round(btnSz * 0.94),
-            right: stickSz + btnSz + 8,
-            bottom: Math.round(btnSz * 0.18),
-            fontSize: Math.round(13 * config.scale),
-          }}
-        >
-          強
-        </button>
-
-        {/* Contextual Grab / Throw button */}
-        <button
-          onPointerDown={handleBtnDown(grabbingEnemy ? BTN_THROW : BTN_GRAB)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute overflow-hidden ${
-            grabbingEnemy ? 'bg-[#EA580C]/95 border-[#FEF08A]' : 'bg-[#B45309]/85'
+          type="button"
+          onPointerDown={tapAction('shift', 'shiftPressed')}
+          onPointerUp={releaseVisual}
+          onPointerCancel={releaseVisual}
+          className={`min-w-[104px] min-h-[56px] px-4 rounded-xl border-2 font-display text-sm font-bold tracking-wider transition-transform ${btnScale('shift')} ${
+            is3D
+              ? 'border-purple-200 bg-purple-600/90 text-white'
+              : dimCooldown > 0
+              ? 'border-slate-500 bg-slate-900/75 text-slate-300'
+              : 'border-sky-200 bg-sky-600/90 text-white'
           }`}
-          style={{
-            width: Math.round(btnSz * 0.92),
-            height: Math.round(btnSz * 0.92),
-            right: stickSz + btnSz + 8,
-            bottom: Math.round(stickSz * 0.56),
-            fontSize: Math.round(11 * config.scale),
-          }}
         >
-          {!grabbingEnemy && grabCdRatio > 0 && (
-            <div
-              className="absolute inset-x-0 bottom-0 bg-black/60 pointer-events-none"
-              style={{ height: `${grabCdRatio * 100}%` }}
-            />
+          {is3D ? '2D 復帰' : dimCooldown > 0 ? `CD ${dimCooldown.toFixed(1)}s` : '3D SHIFT'}
+        </button>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onPointerDown={tapAction('dash', 'dashPressed')}
+            onPointerUp={releaseVisual}
+            onPointerCancel={releaseVisual}
+            className={`min-w-[78px] min-h-[48px] px-3 rounded-xl border-2 border-white/35 bg-slate-900/80 text-white font-display text-xs font-bold tracking-wider transition-transform ${btnScale('dash')}`}
+          >
+            DASH
+          </button>
+          {is3D && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setPressedBtn('flatten');
+                haptic(10);
+                if (touchRef.current) touchRef.current.flattenHeld = true;
+              }}
+              onPointerUp={(e) => {
+                e.preventDefault();
+                setPressedBtn(null);
+                if (touchRef.current) touchRef.current.flattenHeld = false;
+              }}
+              onPointerCancel={() => {
+                setPressedBtn(null);
+                if (touchRef.current) touchRef.current.flattenHeld = false;
+              }}
+              className={`min-w-[82px] min-h-[48px] px-3 rounded-xl border-2 border-fuchsia-300 bg-fuchsia-800/85 text-white font-display text-xs font-bold tracking-wider transition-transform ${btnScale('flatten')}`}
+            >
+              極薄
+            </button>
           )}
-          <span className="relative">{grabbingEnemy ? 'THROW' : 'GRAB'}</span>
-        </button>
+        </div>
+      </div>
 
-        {/* Tech Recovery (tucked right beside aim stick base) */}
-        <button
-          onPointerDown={handleBtnDown(BTN_TECH)}
-          onPointerUp={handleBtnUp}
-          onPointerCancel={handleBtnUp}
-          className={`${btnBase} absolute bg-[#0F1419]/84`}
-          style={{
-            width: Math.round(btnSz * 0.88),
-            height: Math.round(btnSz * 0.88),
-            right: stickSz + 14,
-            bottom: 2,
-            fontSize: Math.round(11 * config.scale),
-          }}
-        >
-          受身
-        </button>
-
-        {/* Large 360° AIM & AUTO-FIRE Stick */}
-        <div
-          ref={aimRingRef}
-          onPointerDown={handleAimDown}
-          onPointerMove={handleAimMove}
-          onPointerUp={handleAimUp}
-          onPointerCancel={handleAimUp}
-          className="game-playfield-lock pointer-events-auto absolute bottom-0 right-0 rounded-full bg-[#FF4D2A]/24 border-2 border-[#FF8566]/55 flex items-center justify-center"
-          style={{ width: stickSz, height: stickSz }}
-        >
-          <div className="absolute inset-3 rounded-full border border-dashed border-[#FF8566]/35 pointer-events-none" />
-          <span className="absolute bottom-2 text-[10px] font-mono-tabular font-bold tracking-widest text-white/70 pointer-events-none">AIM · FIRE</span>
+      {/* Right 360-degree Aim Joystick */}
+      <div
+        className="pointer-events-auto absolute bottom-6 right-6 w-40 h-40 rounded-full border-2 border-rose-300/45 bg-slate-950/45 flex items-center justify-center game-touch-surface"
+        onPointerDown={onRightStart}
+        onPointerMove={onRightMove}
+        onPointerUp={onRightEnd}
+        onPointerCancel={onRightEnd}
+      >
+        <span className="text-[10px] font-display font-bold tracking-widest text-rose-200/75 absolute top-2.5">
+          {autoFireAim ? 'AIM + FIRE' : 'AIM'}
+        </span>
+        {rightKnob.active && (
           <div
-            ref={aimKnobRef}
-            className="rounded-full bg-[#FF4D2A]/92 border-2 border-white/80 shadow-lg pointer-events-none will-change-transform"
-            style={{ width: Math.round(stickSz * 0.40), height: Math.round(stickSz * 0.40) }}
+            className="absolute w-14 h-0.5 bg-rose-300/70 origin-left pointer-events-none"
+            style={{ left: '50%', top: '50%', transform: `rotate(${rightKnob.angleDeg}deg)` }}
           />
+        )}
+        <div
+          className={`w-16 h-16 rounded-full border-2 ${
+            rightKnob.active ? 'border-white bg-rose-500/85' : 'border-rose-300/80 bg-rose-950/70'
+          }`}
+          style={{ transform: `translate(${rightKnob.x}px, ${rightKnob.y}px)` }}
+        />
+      </div>
+
+      {/* Auto-fire toggle chip right below top-right of aim pad */}
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setAutoFireAim((v) => !v);
+          haptic(8);
+        }}
+        className={`pointer-events-auto absolute bottom-1 right-10 px-2.5 py-1 rounded-md border text-[10px] font-display font-bold tracking-wider ${
+          autoFireAim
+            ? 'border-rose-300/70 bg-rose-950/85 text-rose-100'
+            : 'border-white/25 bg-slate-900/80 text-slate-300'
+        }`}
+      >
+        照準自動射撃: {autoFireAim ? 'ON' : 'OFF'}
+      </button>
+
+      {/* Ergonomic Right Thumb Action Arc (Jump / Fire / Steal / Throw / Reload / Parry) */}
+      <div className="pointer-events-auto absolute bottom-[198px] right-6 flex flex-col items-end gap-2.5">
+        <div className="flex gap-2.5">
+          <button
+            type="button"
+            onPointerDown={tapAction('parry', 'parryPressed')}
+            onPointerUp={releaseVisual}
+            onPointerCancel={releaseVisual}
+            className={`min-w-[66px] min-h-[50px] px-2.5 rounded-xl border-2 border-yellow-300/80 bg-yellow-900/80 text-yellow-100 font-display text-xs font-bold transition-transform ${btnScale('parry')}`}
+          >
+            パリィ
+          </button>
+          <button
+            type="button"
+            onPointerDown={tapAction('reload', 'reloadPressed')}
+            onPointerUp={releaseVisual}
+            onPointerCancel={releaseVisual}
+            className={`min-w-[70px] min-h-[50px] px-2.5 rounded-xl border-2 border-white/30 bg-slate-900/82 text-slate-100 font-display text-xs font-bold transition-transform ${btnScale('reload')}`}
+          >
+            リロード
+          </button>
+          <button
+            type="button"
+            onPointerDown={tapAction('throw', 'throwPressed')}
+            onPointerUp={releaseVisual}
+            onPointerCancel={releaseVisual}
+            className={`min-w-[66px] min-h-[50px] px-2.5 rounded-xl border-2 border-orange-300/80 bg-orange-950/85 text-orange-100 font-display text-xs font-bold transition-transform ${btnScale('throw')}`}
+          >
+            投げる
+          </button>
+        </div>
+
+        <div className="flex gap-2.5 items-center">
+          <button
+            type="button"
+            onPointerDown={tapAction('steal', 'interactPressed')}
+            onPointerUp={releaseVisual}
+            onPointerCancel={releaseVisual}
+            className={`min-w-[82px] min-h-[58px] px-3 rounded-xl border-2 font-display text-xs font-bold transition-transform ${btnScale('steal')} ${
+              canSteal
+                ? 'border-amber-200 bg-amber-400 text-slate-950 shadow-lg'
+                : canPickup
+                ? 'border-emerald-300 bg-emerald-600/90 text-white'
+                : 'border-amber-300/75 bg-amber-950/85 text-amber-100'
+            }`}
+          >
+            {canSteal ? '奪う!' : canPickup ? '拾う' : '奪う/拾う'}
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setPressedBtn('fire');
+              haptic(10);
+              if (touchRef.current) {
+                touchRef.current.firing = true;
+                touchRef.current.shootPressed = true;
+              }
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              setPressedBtn(null);
+              if (touchRef.current) {
+                touchRef.current.firing = false;
+                touchRef.current.shootReleased = true;
+              }
+            }}
+            onPointerCancel={() => {
+              setPressedBtn(null);
+              if (touchRef.current) {
+                touchRef.current.firing = false;
+                touchRef.current.shootReleased = true;
+              }
+            }}
+            className={`min-w-[78px] min-h-[58px] px-3 rounded-xl border-2 border-rose-200 bg-rose-600/90 text-white font-display text-xs font-bold relative overflow-hidden transition-transform ${btnScale('fire')}`}
+          >
+            {chargeRatio > 0.05 && (
+              <div
+                className="absolute inset-x-0 bottom-0 bg-cyan-300/60"
+                style={{ height: `${Math.round(chargeRatio * 100)}%` }}
+              />
+            )}
+            <span className="relative z-10">{chargeRatio > 0.05 ? 'CHARGE' : '射撃'}</span>
+          </button>
+
+          <button
+            type="button"
+            onPointerDown={tapAction('jump', 'jumpPressed')}
+            onPointerUp={releaseVisual}
+            onPointerCancel={releaseVisual}
+            className={`min-w-[78px] min-h-[64px] px-3 rounded-xl border-2 border-sky-200 bg-sky-600/90 text-white font-display text-sm font-bold transition-transform ${btnScale('jump')}`}
+          >
+            JUMP
+          </button>
         </div>
       </div>
     </div>

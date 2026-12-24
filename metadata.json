@@ -1,6 +1,6 @@
 {
-  "name": "ROM MIX",
-  "description": "2つの仮想ROMカセットを合成してゲームのルールそのものを書き換えるオンライン対戦アクションゲーム。",
+  "name": "DIMENSION GUNNERS",
+  "description": "2D/3D dimension-shifting arena shooter with weapon stealing, 10 unique weapons, Rapier physics, CPU bots, and 8-player online multiplayer.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
